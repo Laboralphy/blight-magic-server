@@ -1,14 +1,14 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { TxatChatService } from '../src/infrastructure/chat/TxatChatService';
-import { FakeClientNotifier } from './helpers/FakeClientNotifier';
+import { TxatChatService } from '../src/shell/TxatChatService';
+import { FakeClients } from './helpers/FakeClients';
 
 describe('TxatChatService', () => {
-    let notifier: FakeClientNotifier;
+    let notifier: FakeClients;
     let chat: TxatChatService;
 
     beforeEach(() => {
-        notifier = new FakeClientNotifier();
-        chat = new TxatChatService({ clientNotifier: notifier, clock: { now: () => 1 } });
+        notifier = new FakeClients();
+        chat = new TxatChatService(notifier, () => 1);
         chat.registerUser('u1', 'alice');
         chat.registerUser('u2', 'bob');
         chat.joinRoom('u1', 'lobby');

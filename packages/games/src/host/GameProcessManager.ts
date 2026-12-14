@@ -1,25 +1,24 @@
-import type { ChildToParent, Direction, GameSummary } from '@blight/protocol';
+import type { ChildToParent, Direction, GameProcessArgs } from '@blight/protocol';
 import { GameProcess } from './GameProcess';
 import type { IGameProcessLauncher } from './IGameProcessLauncher';
 
 export type ChildMessageListener = (gameId: string, message: ChildToParent) => void;
-export type GameExitListener = (gameId: string, playerIds: string[], code: number | null) => void;
+export type GameExitListener = (gameId: string, code: number | null) => void;
 
 export interface GameProcessManagerOptions {
     readyTimeoutMs?: number;
 }
 
 /**
- * Creates, tracks and destroys the game child processes.
- * A player is in at most one game at a time, and a game closes when its last player leaves.
- * Only running games are visible : a game still starting or already closing cannot be listed or joined.
+ * Drives the game child processes : spawns them, relays traffic to them, and shuts them down.
+ * It holds no game rules (who plays where, which games are visible, when a game closes) :
+ * the caller decides, and learns about each process through its messages (`ready` first) and its exit.
  */
 export class GameProcessManager {
-    private readonly games = new Map<string, GameProcess>();
+    private readonly processes = new Map<string, GameProcess>();
     private readonly messageListeners: ChildMessageListener[] = [];
     private readonly exitListeners: GameExitListener[] = [];
     private readonly readyTimeoutMs: number;
-    private lastId = 0;
 
     constructor(
         private readonly launcher: IGameProcessLauncher,
@@ -29,88 +28,45 @@ export class GameProcessManager {
     }
 
     /**
-     * Spawn a new game process and wait until it is ready
+     * Fork a game process. It reports `ready` through onChildMessage, or exits (it is killed if
+     * not ready in time).
      */
-    async create(type: string, name: string): Promise<GameSummary> {
-        const id = String(++this.lastId);
-        const game = new GameProcess(
-            { id, type, name },
-            this.launcher.launch({ id, type, name }),
-            this.readyTimeoutMs
-        );
-        this.games.set(id, game);
+    spawn(args: GameProcessArgs): void {
+        const { id } = args;
+        if (this.processes.has(id)) {
+            throw new Error(`game ${id} already has a process`);
+        }
+        const game = new GameProcess(args, this.launcher.launch(args), this.readyTimeoutMs);
+        this.processes.set(id, game);
         game.onMessage((message) => this.messageListeners.forEach((l) => l(id, message)));
         game.onExit((code) => {
-            this.games.delete(id);
-            const playerIds = game.playerIds;
-            this.exitListeners.forEach((l) => l(id, playerIds, code));
+            this.processes.delete(id);
+            this.exitListeners.forEach((l) => l(id, code));
         });
-        try {
-            await game.waitReady();
-        } catch (e) {
-            game.kill();
-            throw e;
-        }
-        return game.summary();
-    }
-
-    list(): GameSummary[] {
-        return this.runningGames().map((game) => game.summary());
-    }
-
-    /**
-     * Every game process that exists, including those starting or closing
-     */
-    count(): number {
-        return this.games.size;
-    }
-
-    get(gameId: string): GameSummary | undefined {
-        return this.running(gameId)?.summary();
     }
 
     pidOf(gameId: string): number | undefined {
-        return this.games.get(gameId)?.pid;
+        return this.processes.get(gameId)?.pid;
     }
 
-    findGameOfPlayer(userId: string): string | undefined {
-        for (const game of this.games.values()) {
-            if (game.hasPlayer(userId)) {
-                return game.id;
-            }
-        }
-        return undefined;
+    addPlayer(gameId: string, userId: string, name: string): void {
+        this.processes.get(gameId)?.send({ type: 'player.join', userId, name });
     }
 
-    playerIds(gameId: string): string[] {
-        return this.games.get(gameId)?.playerIds ?? [];
-    }
-
-    addPlayer(gameId: string, userId: string, name: string): GameSummary {
-        const game = this.running(gameId);
-        if (!game) {
-            throw new Error(`game ${gameId} is not running`);
-        }
-        game.addPlayer(userId, name);
-        return game.summary();
-    }
-
-    /**
-     * Remove a player ; the game shuts down if it was the last one
-     */
     removePlayer(gameId: string, userId: string): void {
-        const game = this.games.get(gameId);
-        if (!game) {
-            return;
-        }
-        game.removePlayer(userId);
-        if (game.running && game.playerCount === 0) {
-            void game.shutdown();
-        }
+        this.processes.get(gameId)?.send({ type: 'player.leave', userId });
     }
 
     sendInput(gameId: string, userId: string, seq: number, dir: Direction): void {
-        this.games.get(gameId)?.sendInput(userId, seq, dir);
+        this.processes.get(gameId)?.send({ type: 'player.input', userId, seq, dir });
+    }
+
+    shutdown(gameId: string): Promise<void> {
+        return this.processes.get(gameId)?.shutdown() ?? Promise.resolve();
+    }
+
+    async shutdownAll(): Promise<void> {
+        await Promise.all([...this.processes.values()].map((game) => game.shutdown()));
     }
 
     onChildMessage(listener: ChildMessageListener): void {
@@ -119,18 +75,5 @@ export class GameProcessManager {
 
     onGameExit(listener: GameExitListener): void {
         this.exitListeners.push(listener);
-    }
-
-    async shutdownAll(): Promise<void> {
-        await Promise.all([...this.games.values()].map((game) => game.shutdown()));
-    }
-
-    private running(gameId: string): GameProcess | undefined {
-        const game = this.games.get(gameId);
-        return game?.running ? game : undefined;
-    }
-
-    private runningGames(): GameProcess[] {
-        return [...this.games.values()].filter((game) => game.running);
     }
 }

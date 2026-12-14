@@ -1,5 +1,5 @@
-import { Application } from './boot/Application';
-import { readSettings } from './boot/settings';
+import { Application } from './shell/Application';
+import { readSettings } from './shell/settings';
 
 const app = new Application(readSettings());
 await app.start();

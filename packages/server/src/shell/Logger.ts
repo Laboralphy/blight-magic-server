@@ -1,0 +1,9 @@
+export class Logger {
+    info(message: string): void {
+        console.log(`[${new Date().toISOString()}] ${message}`);
+    }
+
+    error(message: string, error?: unknown): void {
+        console.error(`[${new Date().toISOString()}] ERROR ${message}`, error ?? '');
+    }
+}

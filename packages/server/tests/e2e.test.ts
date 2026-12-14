@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { Application } from '../src/boot/Application';
-import { readSettings } from '../src/boot/settings';
+import { Application } from '../src/shell/Application';
+import { readSettings } from '../src/shell/settings';
 import { TestClient } from './helpers/TestClient';
 
 /**

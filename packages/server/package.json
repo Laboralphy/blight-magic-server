@@ -13,7 +13,6 @@
         "@blight/protocol": "*",
         "@koa/router": "^15.7.0",
         "@laboralphy/o876-txat": "^2.0.0",
-        "awilix": "^13.0.5",
         "koa": "^3.2.1",
         "koa-static": "^5.0.0",
         "tsx": "^4.23.15",

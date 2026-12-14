@@ -7,10 +7,11 @@ import { GameProcessManager } from '../src/host/GameProcessManager';
  * Feasibility proof : real child processes, real IPC
  */
 describe('GameProcessManager (forks real child processes)', () => {
-    const manager = new GameProcessManager(new GameProcessLauncher());
+    let manager = new GameProcessManager(new GameProcessLauncher());
 
     afterEach(async () => {
         await manager.shutdownAll();
+        manager = new GameProcessManager(new GameProcessLauncher());
     });
 
     function nextMessage(
@@ -35,68 +36,65 @@ describe('GameProcessManager (forks real child processes)', () => {
         ).then((m) => (m as { message: { state: GameState } }).message.state);
     }
 
-    it('spawns a game, relays players and inputs, and shuts it down', async () => {
-        const game = await manager.create('dot', 'arena');
-        expect(manager.list()).toEqual([{ id: game.id, name: 'arena', type: 'dot', players: 0 }]);
-        expect(manager.pidOf(game.id)).not.toBe(process.pid);
+    function nextExit(gameId: string): Promise<number | null> {
+        return new Promise((resolve) =>
+            manager.onGameExit((id, code) => id === gameId && resolve(code))
+        );
+    }
 
-        const joined = nextState(game.id, (s) => s.players.length === 1);
-        const chat = nextMessage((id, m) => id === game.id && m.type === 'chat.post');
-        manager.addPlayer(game.id, 'u1', 'alice');
+    async function spawnReady(id: string, name = 'arena'): Promise<void> {
+        const ready = nextMessage((gameId, m) => gameId === id && m.type === 'ready');
+        manager.spawn({ id, type: 'dot', name });
+        await ready;
+    }
+
+    it('spawns a game, relays players and inputs, and shuts it down', async () => {
+        await spawnReady('1');
+        expect(manager.pidOf('1')).not.toBe(process.pid);
+
+        const joined = nextState('1', (s) => s.players.length === 1);
+        const chat = nextMessage((id, m) => id === '1' && m.type === 'chat.post');
+        manager.addPlayer('1', 'u1', 'alice');
         const first = await joined;
         expect(await chat).toEqual({ type: 'chat.post', text: 'alice enters the arena.' });
-        expect(manager.findGameOfPlayer('u1')).toBe(game.id);
 
-        const moved = nextState(game.id, (s) => s.players[0]!.ackSeq === 0);
-        manager.sendInput(game.id, 'u1', 0, first.players[0]!.x > 0 ? 'left' : 'right');
+        const moved = nextState('1', (s) => s.players[0]!.ackSeq === 0);
+        manager.sendInput('1', 'u1', 0, first.players[0]!.x > 0 ? 'left' : 'right');
         const second = await moved;
         expect(Math.abs(second.players[0]!.x - first.players[0]!.x)).toBe(1);
 
-        await manager.shutdownAll();
-        expect(manager.list()).toEqual([]);
+        const exited = nextExit('1');
+        await manager.shutdown('1');
+        expect(await exited).toBe(0);
+        expect(manager.pidOf('1')).toBeUndefined();
     });
 
-    it('reports a crashed game with the players it had', async () => {
-        const game = await manager.create('dot', 'doomed');
-        manager.addPlayer(game.id, 'u1', 'alice');
-        manager.addPlayer(game.id, 'u2', 'bob');
-        const exited = new Promise<{ gameId: string; playerIds: string[] }>((resolve) =>
-            manager.onGameExit((gameId, playerIds) => resolve({ gameId, playerIds }))
+    it('reports a crashed game', async () => {
+        await spawnReady('1');
+        const exited = nextExit('1');
+        process.kill(manager.pidOf('1')!, 'SIGKILL');
+        expect(await exited).toBeNull();
+        expect(manager.pidOf('1')).toBeUndefined();
+    });
+
+    it('reports then kills a game that is not ready in time', async () => {
+        manager = new GameProcessManager(new GameProcessLauncher(), { readyTimeoutMs: 1 });
+        const error = nextMessage((id, m) => id === '1' && m.type === 'error');
+        const exited = nextExit('1');
+        manager.spawn({ id: '1', type: 'dot', name: 'slow' });
+        expect(await error).toEqual({ type: 'error', text: 'not ready after 1 ms' });
+        expect(await exited).toBeNull();
+    });
+
+    it('refuses two processes for the same game id', async () => {
+        await spawnReady('1');
+        expect(() => manager.spawn({ id: '1', type: 'dot', name: 'twin' })).toThrow(
+            'already has a process'
         );
-        process.kill(manager.pidOf(game.id)!, 'SIGKILL');
-        expect(await exited).toEqual({ gameId: game.id, playerIds: ['u1', 'u2'] });
-        expect(manager.get(game.id)).toBeUndefined();
-    });
-
-    it('hides a game until its process is ready', async () => {
-        const creating = manager.create('dot', 'slow');
-        expect(manager.count()).toBe(1);
-        expect(manager.list()).toEqual([]);
-        const game = await creating;
-        expect(manager.list().map((g) => g.id)).toEqual([game.id]);
-    });
-
-    it('shuts a game down when its last player leaves', async () => {
-        const game = await manager.create('dot', 'short-lived');
-        manager.addPlayer(game.id, 'u1', 'alice');
-        manager.addPlayer(game.id, 'u2', 'bob');
-        const exited = new Promise<{ gameId: string; code: number | null }>((resolve) =>
-            manager.onGameExit((gameId, _playerIds, code) => resolve({ gameId, code }))
-        );
-        manager.removePlayer(game.id, 'u1');
-        expect(manager.get(game.id)).toBeDefined();
-        manager.removePlayer(game.id, 'u2');
-        // closing : already invisible, even before the process is gone
-        expect(manager.get(game.id)).toBeUndefined();
-        expect(() => manager.addPlayer(game.id, 'u3', 'carol')).toThrow('not running');
-        expect(await exited).toEqual({ gameId: game.id, code: 0 });
-        expect(manager.count()).toBe(0);
     });
 
     it('hosts several independent games in separate processes', async () => {
-        const a = await manager.create('dot', 'a');
-        const b = await manager.create('dot', 'b');
-        expect(manager.pidOf(a.id)).not.toBe(manager.pidOf(b.id));
-        expect(manager.list().map((g) => g.name)).toEqual(['a', 'b']);
+        await Promise.all([spawnReady('a'), spawnReady('b')]);
+        expect(manager.pidOf('a')).not.toBe(manager.pidOf('b'));
     });
 });
