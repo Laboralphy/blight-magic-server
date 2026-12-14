@@ -6,19 +6,19 @@ import type { ICommand } from './ICommand';
 export class ListCommand implements ICommand {
     readonly name = 'list';
     readonly usage = '/list';
-    readonly description = 'list running games';
+    readonly description = 'list running zone instances';
 
     constructor(private readonly state: ServerState) {}
 
     execute(userId: string): Effect[] {
-        const games = this.state.listGames();
+        const zones = this.state.listZones();
         const text =
-            games.length === 0
-                ? 'No game running. Create one with /create {type} {name}'
+            zones.length === 0
+                ? 'No zone running.'
                 : [
-                      'Games:',
-                      ...games.map(
-                          (g) => `  [${g.id}] ${g.name} (${g.type}) — ${g.players} player(s)`
+                      'Zones:',
+                      ...zones.map(
+                          (z) => `  [${z.id}] ${z.name} (${z.type}) — ${z.players} player(s)`
                       ),
                   ].join('\n');
         return [Effects.info(userId, text)];

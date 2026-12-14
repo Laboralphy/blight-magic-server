@@ -16,7 +16,7 @@ const RULES: Record<Part, { parts: Part[]; packages: RegExp }> = {
     shell: {
         parts: ['core', 'shell'],
         packages:
-            /^(node:.*|zod|@blight\/protocol|@blight\/games|ws|koa|@koa\/router|koa-static|@laboralphy\/o876-txat)$/,
+            /^(node:.*|zod|@blight\/protocol|@blight\/zones|ws|koa|@koa\/router|koa-static|@laboralphy\/o876-txat)$/,
     },
     main: { parts: ['shell'], packages: /^node:.*$/ },
 };

@@ -1,5 +1,4 @@
 import { z } from 'zod';
-import { DirectionSchema } from '../game/Direction';
 
 /**
  * Messages sent by a browser client to the main process, over the WebSocket
@@ -18,10 +17,11 @@ export const ClientMessageSchema = z.discriminatedUnion('type', [
         type: z.literal('chat.say'),
         text: z.string().trim().min(1).max(500),
     }),
+    /** an event for the player's current zone ; its payload is checked by the zone's contract */
     z.object({
-        type: z.literal('game.input'),
-        seq: z.number().int().nonnegative(),
-        dir: DirectionSchema,
+        type: z.literal('zone.event'),
+        event: z.string().min(1).max(64),
+        payload: z.unknown(),
     }),
 ]);
 export type ClientMessage = z.infer<typeof ClientMessageSchema>;

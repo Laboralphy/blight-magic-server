@@ -1,4 +1,4 @@
-import type { Direction, ServerMessage } from '@blight/protocol';
+import type { ServerMessage } from '@blight/protocol';
 
 /**
  * Something the core wants done in the outside world. The core only describes it ;
@@ -14,12 +14,12 @@ export type Effect =
     | { type: 'chat.join'; userId: string; roomId: string }
     | { type: 'chat.announce'; roomId: string; author: string; text: string }
     | { type: 'chat.closeRoom'; roomId: string }
-    // game child processes
-    | { type: 'game.spawn'; gameId: string; gameType: string; name: string }
-    | { type: 'game.addPlayer'; gameId: string; userId: string; name: string }
-    | { type: 'game.removePlayer'; gameId: string; userId: string }
-    | { type: 'game.input'; gameId: string; userId: string; seq: number; dir: Direction }
-    | { type: 'game.shutdown'; gameId: string }
+    // zone processes
+    | { type: 'zone.spawn'; zoneId: string; zoneType: string; name: string }
+    | { type: 'zone.addPlayer'; zoneId: string; userId: string; name: string }
+    | { type: 'zone.removePlayer'; zoneId: string; userId: string }
+    | { type: 'zone.event'; zoneId: string; userId: string; event: string; payload: unknown }
+    | { type: 'zone.shutdown'; zoneId: string }
     // logs
     | { type: 'log.info'; text: string }
     | { type: 'log.error'; text: string };

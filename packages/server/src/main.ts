@@ -11,7 +11,7 @@ for (const signal of ['SIGINT', 'SIGTERM'] as const) {
             return;
         }
         stopping = true;
-        console.log(`${signal} received, shutting down game processes…`);
+        console.log(`${signal} received, shutting down zone processes…`);
         app.stop().then(
             () => process.exit(0),
             (e: unknown) => {

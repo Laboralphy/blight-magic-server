@@ -7,7 +7,7 @@ import type { Logger } from './Logger';
 
 /**
  * The single WebSocket entry point of the server : every client connects here,
- * including clients playing in a game child process (gateway relay model).
+ * including clients playing in a zone process (gateway relay model).
  */
 export class WebSocketGateway {
     /**

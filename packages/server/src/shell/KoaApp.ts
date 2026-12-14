@@ -20,8 +20,8 @@ export class KoaApp {
         router.get('/health', (ctx) => {
             ctx.body = { status: 'ok' };
         });
-        router.get('/games', (ctx) => {
-            ctx.body = state.listGames();
+        router.get('/zones', (ctx) => {
+            ctx.body = state.listZones();
         });
         this.app.use(router.routes()).use(router.allowedMethods());
         if (fs.existsSync(clientDist)) {

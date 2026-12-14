@@ -1,11 +1,10 @@
 import { System, TXAT_ERRORS, TXAT_EVENTS, TxatError } from '@laboralphy/o876-txat';
-import { LOBBY_ROOM } from '../core/Rooms';
 import { DomainError } from '../core/DomainError';
 import type { ConnectionRegistry } from './ConnectionRegistry';
 
 /**
  * Chat, hosted by the main process only, backed by @laboralphy/o876-txat.
- * Every user is in exactly one room at a time (the lobby, or a game room) :
+ * A user is in at most one room at a time, the room of its zone instance :
  * rooms share the same txat tag, so joining a room automatically leaves the previous one.
  */
 export class TxatChatService {
@@ -17,7 +16,6 @@ export class TxatChatService {
         private readonly clients: Pick<ConnectionRegistry, 'send' | 'sendMany'>,
         private readonly now: () => number = Date.now
     ) {
-        this.system.addChannel(LOBBY_ROOM, { tag: TxatChatService.ROOM_TAG, persistent: true });
         this.forwardEvents();
     }
 
@@ -70,7 +68,7 @@ export class TxatChatService {
     }
 
     closeRoom(roomId: string): void {
-        if (roomId !== LOBBY_ROOM && this.system.isChannelExists(roomId)) {
+        if (this.system.isChannelExists(roomId)) {
             this.system.removeChannel(roomId);
         }
     }

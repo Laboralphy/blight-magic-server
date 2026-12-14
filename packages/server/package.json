@@ -9,7 +9,7 @@
         "typecheck": "tsc --noEmit -p tsconfig.json"
     },
     "dependencies": {
-        "@blight/games": "*",
+        "@blight/zones": "*",
         "@blight/protocol": "*",
         "@koa/router": "^15.7.0",
         "@laboralphy/o876-txat": "^2.0.0",

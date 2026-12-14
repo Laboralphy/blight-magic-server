@@ -1,10 +1,9 @@
 import { z } from 'zod';
-import { GameSummarySchema } from '../game/GameSummary';
-import { GameStateSchema } from '../game/GameState';
+import { ZoneSummarySchema } from '../zones/ZoneSummary';
 
 /**
  * Messages sent by the main process to a browser client, over the WebSocket.
- * Game children produce some of them (game.state) ; main only relays those.
+ * Zone processes produce some of them (zone.event) ; main only relays those.
  */
 export const ServerMessageSchema = z.discriminatedUnion('type', [
     z.object({
@@ -41,18 +40,21 @@ export const ServerMessageSchema = z.discriminatedUnion('type', [
         type: z.literal('system.error'),
         text: z.string(),
     }),
+    /** the player is now in this zone instance : show the view of its type */
     z.object({
-        type: z.literal('game.joined'),
-        game: GameSummarySchema,
+        type: z.literal('zone.entered'),
+        zone: ZoneSummarySchema,
     }),
     z.object({
-        type: z.literal('game.left'),
-        gameId: z.string(),
+        type: z.literal('zone.left'),
+        zoneId: z.string(),
         reason: z.string(),
     }),
+    /** an event of the player's current zone, as declared by its contract */
     z.object({
-        type: z.literal('game.state'),
-        state: GameStateSchema,
+        type: z.literal('zone.event'),
+        event: z.string(),
+        payload: z.unknown(),
     }),
 ]);
 export type ServerMessage = z.infer<typeof ServerMessageSchema>;

@@ -71,8 +71,8 @@ export class ClientConnection {
                     this.chat.post(sessionId, message.text);
                 }
                 break;
-            case 'game.input':
-                runner.run(core.relayGameInput.execute(sessionId, message.seq, message.dir));
+            case 'zone.event':
+                runner.run(core.relayZoneEvent.execute(sessionId, message.event, message.payload));
                 break;
         }
     }

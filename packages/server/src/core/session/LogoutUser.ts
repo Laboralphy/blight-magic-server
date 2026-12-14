@@ -2,7 +2,7 @@ import type { Effect } from '../Effect';
 import type { ServerState } from '../ServerState';
 
 /**
- * Called when a connection closes : removes the user from its game and from the chat
+ * Called when a connection closes : removes the user from its zone and from the chat
  */
 export class LogoutUser {
     constructor(private readonly state: ServerState) {}

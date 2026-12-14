@@ -1,23 +1,29 @@
-import type { GameSummary } from '@blight/protocol';
+import type { ZoneSummary } from '@blight/protocol';
 import type { Effect } from './Effect';
-import { Game } from './Game';
+import { Effects } from './Effects';
+import { zoneRoom } from './Rooms';
 import type { User } from './User';
+import { ZoneInstance } from './ZoneInstance';
 
 /**
- * Everything the main process knows : users, games, and who plays where.
+ * Everything the main process knows : users, zone instances, and who is where.
  * Mutable, but only the core changes it. It keeps its own invariants :
- *  - a player is in at most one game ;
- *  - a game closes when its last player leaves ;
- *  - only running games can be listed or joined.
+ *  - a player is in at most one zone instance (exactly one once placed, while the entry zone lives) ;
+ *  - an instance closes when its last player leaves, unless it is persistent ;
+ *  - only running instances can be listed or joined ; a player enters an instance once it runs.
  */
 export class ServerState {
     /** sessionId → user */
     readonly users = new Map<string, User>();
-    /** every game whose process exists, starting and closing ones included */
-    readonly games = new Map<string, Game>();
-    /** userId → the game it plays : O(1) on the input hot path */
-    private readonly playerGames = new Map<string, Game>();
-    private lastGameId = 0;
+    /** every instance whose process exists, starting and closing ones included */
+    readonly zones = new Map<string, ZoneInstance>();
+    /** where players are placed by default */
+    entryZoneId: string | undefined;
+    /** the server is shutting down : no new instance, nothing opened again */
+    stopping = false;
+    /** userId → its instance : O(1) on the event hot path */
+    private readonly playerZones = new Map<string, ZoneInstance>();
+    private lastZoneId = 0;
 
     findUserByName(name: string): User | undefined {
         const lowerName = name.toLowerCase();
@@ -29,64 +35,97 @@ export class ServerState {
         return undefined;
     }
 
-    openGame(type: string, name: string, creatorId: string): Game {
-        const game = new Game(String(++this.lastGameId), type, name, creatorId);
-        this.games.set(game.id, game);
-        return game;
+    openZone(type: string, name: string, persistent: boolean): ZoneInstance {
+        const zone = new ZoneInstance(String(++this.lastZoneId), type, name, persistent);
+        this.zones.set(zone.id, zone);
+        return zone;
     }
 
-    runningGame(gameId: string): Game | undefined {
-        const game = this.games.get(gameId);
-        return game?.running ? game : undefined;
+    runningZone(zoneId: string): ZoneInstance | undefined {
+        const zone = this.zones.get(zoneId);
+        return zone?.running ? zone : undefined;
     }
 
-    listGames(): GameSummary[] {
-        return [...this.games.values()].filter((g) => g.running).map((g) => g.summary());
+    entryZone(): ZoneInstance | undefined {
+        return this.entryZoneId === undefined ? undefined : this.zones.get(this.entryZoneId);
     }
 
-    gameOf(userId: string): Game | undefined {
-        return this.playerGames.get(userId);
+    listZones(): ZoneSummary[] {
+        return [...this.zones.values()].filter((z) => z.running).map((z) => z.summary());
     }
 
-    addPlayer(game: Game, user: User): Effect[] {
-        game.players.set(user.id, user.name);
-        this.playerGames.set(user.id, game);
-        return [{ type: 'game.addPlayer', gameId: game.id, userId: user.id, name: user.name }];
-    }
-
-    /**
-     * Take a user out of its game, if any ; the game closes if it was its last player
-     */
-    removePlayer(userId: string): Effect[] {
-        const game = this.playerGames.get(userId);
-        if (!game) {
-            return [];
-        }
-        game.players.delete(userId);
-        this.playerGames.delete(userId);
-        const effects: Effect[] = [{ type: 'game.removePlayer', gameId: game.id, userId }];
-        return [...effects, ...this.closeIfEmpty(game)];
-    }
-
-    closeIfEmpty(game: Game): Effect[] {
-        if (game.status === 'closing' || game.players.size > 0) {
-            return [];
-        }
-        game.status = 'closing';
-        return [{ type: 'game.shutdown', gameId: game.id }];
+    zoneOf(userId: string): ZoneInstance | undefined {
+        return this.playerZones.get(userId);
     }
 
     /**
-     * The process of a game is gone : forget the game and its players
+     * Put a user in an instance, out of its current one. It enters a running instance at once,
+     * and waits in a starting one until it is ready.
+     * @param reason told to the user about the instance it leaves
      */
-    removeGame(gameId: string): Game | undefined {
-        const game = this.games.get(gameId);
-        if (game) {
-            this.games.delete(gameId);
-            for (const userId of game.players.keys()) {
-                this.playerGames.delete(userId);
+    movePlayer(user: User, zone: ZoneInstance, reason: string): Effect[] {
+        const effects = this.removePlayer(user.id, reason);
+        zone.players.set(user.id, user.name);
+        this.playerZones.set(user.id, zone);
+        return zone.running ? [...effects, ...this.enter(zone, user.id)] : effects;
+    }
+
+    /**
+     * A member of a running instance enters it : the zone process, the client and the chat learn it
+     */
+    enter(zone: ZoneInstance, userId: string): Effect[] {
+        const name = zone.players.get(userId) ?? '';
+        return [
+            { type: 'zone.addPlayer', zoneId: zone.id, userId, name },
+            Effects.send(userId, { type: 'zone.entered', zone: zone.summary() }),
+            { type: 'chat.join', userId, roomId: zoneRoom(zone.id) },
+        ];
+    }
+
+    /**
+     * Take a user out of its instance, if any ; the instance closes if it was its last player
+     * @param reason told to the user, if it had entered ; none when the user itself is gone
+     */
+    removePlayer(userId: string, reason?: string): Effect[] {
+        const zone = this.playerZones.get(userId);
+        if (!zone) {
+            return [];
+        }
+        zone.players.delete(userId);
+        this.playerZones.delete(userId);
+        const effects: Effect[] = [];
+        if (zone.running) {
+            effects.push({ type: 'zone.removePlayer', zoneId: zone.id, userId });
+            if (reason !== undefined) {
+                effects.push(Effects.send(userId, { type: 'zone.left', zoneId: zone.id, reason }));
             }
         }
-        return game;
+        return [...effects, ...this.closeIfEmpty(zone)];
+    }
+
+    closeIfEmpty(zone: ZoneInstance): Effect[] {
+        if (zone.persistent || zone.status === 'closing' || zone.players.size > 0) {
+            return [];
+        }
+        zone.status = 'closing';
+        return [{ type: 'zone.shutdown', zoneId: zone.id }];
+    }
+
+    /**
+     * The process of an instance is gone : forget the instance and its members' place
+     */
+    removeZone(zoneId: string): ZoneInstance | undefined {
+        const zone = this.zones.get(zoneId);
+        if (!zone) {
+            return undefined;
+        }
+        this.zones.delete(zoneId);
+        for (const userId of zone.players.keys()) {
+            this.playerZones.delete(userId);
+        }
+        if (this.entryZoneId === zoneId) {
+            this.entryZoneId = undefined;
+        }
+        return zone;
     }
 }

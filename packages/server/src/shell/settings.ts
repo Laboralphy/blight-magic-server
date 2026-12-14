@@ -4,10 +4,12 @@ export type BootSettings = {
     port: number;
     host: string;
     clientDist: string;
-    /** how long a game child process may take to announce it is ready */
-    gameReadyTimeoutMs: number;
-    /** how many game child processes may exist at once */
-    maxGames: number;
+    /** how long a zone process may take to announce it is ready */
+    zoneReadyTimeoutMs: number;
+    /** how many zone processes may exist at once */
+    maxZones: number;
+    /** the persistent zone instance players are placed in by default */
+    entryZone: { type: string; name: string };
 };
 
 /** Reads the environment once, at boot. Nothing below this file sees `process.env`. */
@@ -18,7 +20,8 @@ export function readSettings(env: NodeJS.ProcessEnv = process.env): BootSettings
         clientDist: path.resolve(
             env.CLIENT_DIST ?? path.join(import.meta.dirname, '../../../client/dist')
         ),
-        gameReadyTimeoutMs: Number.parseInt(env.GAME_READY_TIMEOUT_MS ?? '10000', 10),
-        maxGames: Number.parseInt(env.MAX_GAMES ?? '16', 10),
+        zoneReadyTimeoutMs: Number.parseInt(env.ZONE_READY_TIMEOUT_MS ?? '10000', 10),
+        maxZones: Number.parseInt(env.MAX_ZONES ?? '16', 10),
+        entryZone: { type: env.ENTRY_ZONE_TYPE ?? 'dot', name: env.ENTRY_ZONE_NAME ?? 'plaza' },
     };
 }

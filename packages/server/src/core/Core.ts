@@ -3,17 +3,20 @@ import { CreateCommand } from './commands/CreateCommand';
 import { JoinCommand } from './commands/JoinCommand';
 import { LeaveCommand } from './commands/LeaveCommand';
 import { ListCommand } from './commands/ListCommand';
-import { CreateGame } from './games/CreateGame';
-import { HandleGameExit } from './games/HandleGameExit';
-import { HandleGameReady } from './games/HandleGameReady';
-import { JoinGame } from './games/JoinGame';
-import { LeaveGame } from './games/LeaveGame';
-import { RelayGameInput } from './games/RelayGameInput';
-import { RelayGameOutput } from './games/RelayGameOutput';
-import type { GameSettings } from './GameSettings';
 import { LoginUser } from './session/LoginUser';
 import { LogoutUser } from './session/LogoutUser';
+import { PlacePlayer } from './session/PlacePlayer';
 import { ServerState } from './ServerState';
+import { CreateZone } from './zones/CreateZone';
+import { HandleZoneExit } from './zones/HandleZoneExit';
+import { HandleZoneReady } from './zones/HandleZoneReady';
+import { JoinZone } from './zones/JoinZone';
+import { LeaveZone } from './zones/LeaveZone';
+import { OpenEntryZone } from './zones/OpenEntryZone';
+import { RelayZoneEvent } from './zones/RelayZoneEvent';
+import { RelayZoneOutput } from './zones/RelayZoneOutput';
+import { StopZones } from './zones/StopZones';
+import type { ZoneSettings } from './ZoneSettings';
 
 /**
  * The functional core, wired : every use case, over one shared state.
@@ -21,35 +24,41 @@ import { ServerState } from './ServerState';
  * They throw a DomainError before changing anything when a request is refused.
  */
 export class Core {
+    readonly placePlayer: PlacePlayer;
     readonly loginUser: LoginUser;
     readonly logoutUser: LogoutUser;
-    readonly createGame: CreateGame;
-    readonly joinGame: JoinGame;
-    readonly leaveGame: LeaveGame;
-    readonly handleGameReady: HandleGameReady;
-    readonly handleGameExit: HandleGameExit;
-    readonly relayGameInput: RelayGameInput;
-    readonly relayGameOutput: RelayGameOutput;
+    readonly openEntryZone: OpenEntryZone;
+    readonly createZone: CreateZone;
+    readonly joinZone: JoinZone;
+    readonly leaveZone: LeaveZone;
+    readonly handleZoneReady: HandleZoneReady;
+    readonly handleZoneExit: HandleZoneExit;
+    readonly relayZoneEvent: RelayZoneEvent;
+    readonly relayZoneOutput: RelayZoneOutput;
+    readonly stopZones: StopZones;
     readonly commandInterpreter: CommandInterpreter;
 
     constructor(
-        settings: GameSettings,
+        settings: ZoneSettings,
         readonly state: ServerState = new ServerState()
     ) {
-        this.loginUser = new LoginUser(state);
+        this.placePlayer = new PlacePlayer(state);
+        this.loginUser = new LoginUser(state, this.placePlayer);
         this.logoutUser = new LogoutUser(state);
-        this.createGame = new CreateGame(state, settings);
-        this.joinGame = new JoinGame(state);
-        this.leaveGame = new LeaveGame(state);
-        this.handleGameReady = new HandleGameReady(state, this.joinGame);
-        this.handleGameExit = new HandleGameExit(state);
-        this.relayGameInput = new RelayGameInput(state);
-        this.relayGameOutput = new RelayGameOutput(state, this.handleGameReady);
+        this.openEntryZone = new OpenEntryZone(state, settings);
+        this.createZone = new CreateZone(state, settings);
+        this.joinZone = new JoinZone(state);
+        this.leaveZone = new LeaveZone(state);
+        this.handleZoneReady = new HandleZoneReady(state);
+        this.handleZoneExit = new HandleZoneExit(state, this.openEntryZone);
+        this.relayZoneEvent = new RelayZoneEvent(state);
+        this.relayZoneOutput = new RelayZoneOutput(state, this.handleZoneReady);
+        this.stopZones = new StopZones(state);
         this.commandInterpreter = new CommandInterpreter([
-            new CreateCommand(this.createGame),
+            new CreateCommand(this.createZone),
             new ListCommand(state),
-            new JoinCommand(state, this.joinGame),
-            new LeaveCommand(this.leaveGame),
+            new JoinCommand(this.joinZone),
+            new LeaveCommand(this.leaveZone),
         ]);
     }
 

@@ -9,6 +9,8 @@ import type { Effect } from '../src/core/Effect';
  */
 describe('core', () => {
     let core: Core;
+    /** id of the entry zone opened at boot */
+    let entryId: string;
 
     function sentTo(effects: Effect[], userId: string): ServerMessage[] {
         return effects.flatMap((e) =>
@@ -20,36 +22,76 @@ describe('core', () => {
         return effects.filter((e): e is Extract<Effect, { type: T }> => e.type === type);
     }
 
-    /** /create then the process says it is ready */
-    function startGame(userId: string, name: string): { gameId: string; effects: Effect[] } {
-        const [spawn] = ofType(core.createGame.execute(userId, 'dot', name), 'game.spawn');
-        const gameId = spawn!.gameId;
-        return { gameId, effects: core.relayGameOutput.execute(gameId, { type: 'ready' }) };
+    function spawnedId(effects: Effect[]): string {
+        const [spawn] = ofType(effects, 'zone.spawn');
+        return spawn!.zoneId;
+    }
+
+    function ready(zoneId: string): Effect[] {
+        return core.relayZoneOutput.execute(zoneId, { type: 'ready' });
+    }
+
+    /** /create, then the process says it is ready */
+    function openInstance(userId: string, name: string): { zoneId: string; effects: Effect[] } {
+        const zoneId = spawnedId(core.createZone.execute(userId, 'dot', name));
+        return { zoneId, effects: ready(zoneId) };
+    }
+
+    function boot(): void {
+        core = new Core({ types: ['dot'], entry: { type: 'dot', name: 'plaza' }, maxZones: 3 });
+        entryId = spawnedId(core.openEntryZone.execute());
     }
 
     beforeEach(() => {
-        core = new Core({ maxGames: 2 });
+        boot();
+        ready(entryId);
         core.loginUser.execute('u1', 'alice', 1000);
         core.loginUser.execute('u2', 'bob', 1000);
     });
 
+    describe('entry zone', () => {
+        it('is one persistent instance, opened once', () => {
+            expect(core.state.entryZone()).toMatchObject({ id: entryId, persistent: true });
+            expect(core.openEntryZone.execute()).toEqual([]);
+        });
+
+        it('lets players placed before it is ready wait, then enter', () => {
+            boot();
+            const login = core.loginUser.execute('u1', 'alice', 1000);
+            expect(ofType(login, 'zone.addPlayer')).toEqual([]);
+            expect(ofType(ready(entryId), 'zone.addPlayer')).toEqual([
+                { type: 'zone.addPlayer', zoneId: entryId, userId: 'u1', name: 'alice' },
+            ]);
+        });
+
+        it('is never closed when it empties', () => {
+            const effects = [...core.logoutUser.execute('u1'), ...core.logoutUser.execute('u2')];
+            expect(ofType(effects, 'zone.shutdown')).toEqual([]);
+        });
+    });
+
     describe('LoginUser', () => {
-        it('welcomes the user and puts it in the lobby', () => {
+        it('welcomes the user and places it in the entry zone', () => {
             const effects = core.loginUser.execute('u3', 'carol', 1000);
-            expect(effects.slice(0, 3)).toEqual([
+            expect(effects).toEqual([
                 {
                     type: 'client.send',
                     userId: 'u3',
                     message: { type: 'auth.welcome', userId: 'u3', name: 'carol' },
                 },
                 { type: 'chat.register', userId: 'u3', name: 'carol' },
-                { type: 'chat.join', userId: 'u3', roomId: 'lobby' },
+                { type: 'log.info', text: 'carol logged in' },
+                { type: 'zone.addPlayer', zoneId: entryId, userId: 'u3', name: 'carol' },
+                {
+                    type: 'client.send',
+                    userId: 'u3',
+                    message: {
+                        type: 'zone.entered',
+                        zone: { id: entryId, type: 'dot', name: 'plaza', players: 3 },
+                    },
+                },
+                { type: 'chat.join', userId: 'u3', roomId: `zone:${entryId}` },
             ]);
-            expect(core.state.users.get('u3')).toEqual({
-                id: 'u3',
-                name: 'carol',
-                tsConnected: 1000,
-            });
         });
 
         it('rejects a name already in use, case-insensitively, and a second login', () => {
@@ -60,138 +102,147 @@ describe('core', () => {
         });
     });
 
-    describe('CreateGame', () => {
-        it('spawns a game that stays invisible until its process is ready', () => {
-            const effects = core.createGame.execute('u1', 'dot', 'arena');
+    describe('CreateZone', () => {
+        it('moves the creator out at once ; it waits, and enters once the instance is ready', () => {
+            const effects = core.createZone.execute('u1', 'dot', 'arena');
+            const zoneId = spawnedId(effects);
             expect(effects).toEqual([
-                { type: 'game.spawn', gameId: '1', gameType: 'dot', name: 'arena' },
-            ]);
-            expect(core.state.listGames()).toEqual([]);
-            expect(() => core.joinGame.execute('u2', '1')).toThrow('Game not found: 1');
-        });
-
-        it('puts the creator in its game once ready', () => {
-            const { gameId, effects } = startGame('u1', 'arena');
-            expect(ofType(effects, 'game.addPlayer')).toEqual([
-                { type: 'game.addPlayer', gameId, userId: 'u1', name: 'alice' },
-            ]);
-            expect(sentTo(effects, 'u1')).toEqual([
-                {
-                    type: 'game.joined',
-                    game: { id: gameId, name: 'arena', type: 'dot', players: 1 },
-                },
-                { type: 'system.info', text: `Game ${gameId} "arena" created.` },
-            ]);
-            expect(ofType(effects, 'chat.join')).toEqual([
-                { type: 'chat.join', userId: 'u1', roomId: `game:${gameId}` },
-            ]);
-            expect(core.state.listGames()).toEqual([
-                { id: gameId, name: 'arena', type: 'dot', players: 1 },
-            ]);
-        });
-
-        it('refuses to create a game beyond maxGames, starting and closing games included', () => {
-            const { gameId } = startGame('u1', 'a');
-            core.createGame.execute('u2', 'dot', 'b');
-            expect(() => core.createGame.execute('u2', 'dot', 'c')).toThrow(
-                expect.objectContaining({
-                    code: 'INVALID',
-                    message: expect.stringContaining('already hosts 2 games'),
-                })
-            );
-            core.leaveGame.execute('u1'); // a is closing, but its process still runs
-            expect(() => core.createGame.execute('u1', 'dot', 'c')).toThrow(DomainError);
-            core.handleGameExit.execute(gameId, 0);
-            expect(() => core.createGame.execute('u1', 'dot', 'c')).not.toThrow();
-        });
-
-        it('lets a creator replace its own game, which closes', () => {
-            const a = startGame('u1', 'a');
-            const b = startGame('u1', 'b');
-            expect(ofType(b.effects, 'game.shutdown')).toEqual([
-                { type: 'game.shutdown', gameId: a.gameId },
-            ]);
-            expect(core.state.listGames().map((g) => g.name)).toEqual(['b']);
-        });
-
-        it('closes a game whose creator left before it was ready', () => {
-            const [spawn] = ofType(core.createGame.execute('u1', 'dot', 'a'), 'game.spawn');
-            core.logoutUser.execute('u1');
-            const effects = core.relayGameOutput.execute(spawn!.gameId, { type: 'ready' });
-            expect(ofType(effects, 'game.shutdown')).toHaveLength(1);
-            expect(core.state.listGames()).toEqual([]);
-        });
-
-        it('tells the creator when the process dies before being ready', () => {
-            const [spawn] = ofType(core.createGame.execute('u1', 'dot', 'a'), 'game.spawn');
-            const effects = core.handleGameExit.execute(spawn!.gameId, null);
-            expect(sentTo(effects, 'u1')).toEqual([
-                { type: 'system.error', text: 'Game "a" could not be started.' },
-            ]);
-            expect(core.state.games.size).toBe(0);
-        });
-    });
-
-    describe('JoinGame / LeaveGame', () => {
-        it('leaves the previous game when joining another one, which closes when empty', () => {
-            const a = startGame('u1', 'a');
-            const b = startGame('u2', 'b');
-            const effects = core.joinGame.execute('u1', b.gameId);
-            expect(effects.slice(0, 2)).toEqual([
-                { type: 'game.removePlayer', gameId: a.gameId, userId: 'u1' },
-                { type: 'game.shutdown', gameId: a.gameId },
-            ]);
-            expect(sentTo(effects, 'u1')[0]).toEqual({
-                type: 'game.left',
-                gameId: a.gameId,
-                reason: 'joined another game',
-            });
-            expect(core.state.games.get(b.gameId)!.playerIds()).toEqual(['u2', 'u1']);
-            expect(core.state.gameOf('u1')!.id).toBe(b.gameId);
-        });
-
-        it('refuses unknown games, closing games and joining twice', () => {
-            expect(() => core.joinGame.execute('u1', '42')).toThrow(
-                expect.objectContaining({ code: 'NOT_FOUND' })
-            );
-            const { gameId } = startGame('u1', 'a');
-            expect(() => core.joinGame.execute('u1', gameId)).toThrow('already in game');
-            core.leaveGame.execute('u1');
-            expect(() => core.joinGame.execute('u2', gameId)).toThrow('Game not found');
-        });
-
-        it('changes nothing when it refuses', () => {
-            const { gameId } = startGame('u1', 'a');
-            expect(() => core.joinGame.execute('u1', '42')).toThrow(DomainError);
-            expect(core.state.gameOf('u1')!.id).toBe(gameId);
-            expect(core.state.games.get(gameId)!.status).toBe('running');
-        });
-
-        it('sends a leaving player back to the lobby, and closes the empty game', () => {
-            const { gameId } = startGame('u1', 'a');
-            const effects = core.leaveGame.execute('u1');
-            expect(effects).toEqual([
-                { type: 'game.removePlayer', gameId, userId: 'u1' },
-                { type: 'game.shutdown', gameId },
+                { type: 'zone.spawn', zoneId, zoneType: 'dot', name: 'arena' },
+                { type: 'zone.removePlayer', zoneId: entryId, userId: 'u1' },
                 {
                     type: 'client.send',
                     userId: 'u1',
-                    message: { type: 'game.left', gameId, reason: 'left' },
+                    message: {
+                        type: 'zone.left',
+                        zoneId: entryId,
+                        reason: `moved to the new zone ${zoneId}`,
+                    },
                 },
-                { type: 'chat.join', userId: 'u1', roomId: 'lobby' },
             ]);
-            expect(core.state.listGames()).toEqual([]);
-            expect(() => core.leaveGame.execute('u1')).toThrow('You are not in a game');
+            expect(core.state.listZones().map((z) => z.id)).toEqual([entryId]);
+            expect(() => core.joinZone.execute('u2', zoneId)).toThrow(`Zone not found: ${zoneId}`);
+
+            const started = ready(zoneId);
+            expect(sentTo(started, 'u1')).toEqual([
+                {
+                    type: 'zone.entered',
+                    zone: { id: zoneId, type: 'dot', name: 'arena', players: 1 },
+                },
+            ]);
+            expect(ofType(started, 'chat.join')).toEqual([
+                { type: 'chat.join', userId: 'u1', roomId: `zone:${zoneId}` },
+            ]);
+            expect(core.state.listZones().map((z) => z.id)).toEqual([entryId, zoneId]);
+        });
+
+        it('refuses unknown zone types', () => {
+            expect(() => core.createZone.execute('u1', 'chess', 'a')).toThrow(
+                'Unknown zone type "chess". Zone types: dot'
+            );
+        });
+
+        it('refuses to go beyond maxZones, entry, starting and closing instances included', () => {
+            const { zoneId } = openInstance('u1', 'a');
+            core.createZone.execute('u2', 'dot', 'b');
+            expect(() => core.createZone.execute('u2', 'dot', 'c')).toThrow(
+                expect.objectContaining({
+                    code: 'INVALID',
+                    message: expect.stringContaining('already hosts 3 zones'),
+                })
+            );
+            core.leaveZone.execute('u1'); // a is closing, but its process still runs
+            expect(() => core.createZone.execute('u1', 'dot', 'c')).toThrow(DomainError);
+            core.handleZoneExit.execute(zoneId, 0);
+            expect(() => core.createZone.execute('u1', 'dot', 'c')).not.toThrow();
+        });
+
+        it('lets a creator replace its own instance, which closes', () => {
+            const a = openInstance('u1', 'a');
+            const b = core.createZone.execute('u1', 'dot', 'b');
+            expect(ofType(b, 'zone.shutdown')).toEqual([
+                { type: 'zone.shutdown', zoneId: a.zoneId },
+            ]);
+        });
+
+        it('closes an instance whose creator left before it was ready', () => {
+            const zoneId = spawnedId(core.createZone.execute('u1', 'dot', 'a'));
+            const left = core.leaveZone.execute('u1');
+            expect(ofType(left, 'zone.shutdown')).toEqual([{ type: 'zone.shutdown', zoneId }]);
+            expect(ready(zoneId)).toEqual([]);
+            expect(core.state.listZones().map((z) => z.id)).toEqual([entryId]);
+        });
+
+        it('sends the creator back to the entry zone when the process never gets ready', () => {
+            const zoneId = spawnedId(core.createZone.execute('u1', 'dot', 'a'));
+            const effects = core.handleZoneExit.execute(zoneId, null);
+            expect(sentTo(effects, 'u1')).toEqual([
+                { type: 'system.error', text: `Zone ${zoneId}: the zone could not be started.` },
+                {
+                    type: 'zone.entered',
+                    zone: { id: entryId, type: 'dot', name: 'plaza', players: 2 },
+                },
+            ]);
+            expect(core.state.zones.has(zoneId)).toBe(false);
+        });
+    });
+
+    describe('JoinZone / LeaveZone', () => {
+        it('leaves the previous instance when joining another, which closes when empty', () => {
+            const a = openInstance('u1', 'a');
+            const b = openInstance('u2', 'b');
+            const effects = core.joinZone.execute('u1', b.zoneId);
+            expect(effects.slice(0, 3)).toEqual([
+                { type: 'zone.removePlayer', zoneId: a.zoneId, userId: 'u1' },
+                {
+                    type: 'client.send',
+                    userId: 'u1',
+                    message: { type: 'zone.left', zoneId: a.zoneId, reason: 'joined another zone' },
+                },
+                { type: 'zone.shutdown', zoneId: a.zoneId },
+            ]);
+            expect(core.state.zones.get(b.zoneId)!.playerIds()).toEqual(['u2', 'u1']);
+            expect(core.state.zoneOf('u1')!.id).toBe(b.zoneId);
+        });
+
+        it('refuses unknown instances, closing ones, and joining twice', () => {
+            expect(() => core.joinZone.execute('u1', '42')).toThrow(
+                expect.objectContaining({ code: 'NOT_FOUND' })
+            );
+            expect(() => core.joinZone.execute('u1', entryId)).toThrow('already in zone');
+            const { zoneId } = openInstance('u1', 'a');
+            core.leaveZone.execute('u1');
+            expect(() => core.joinZone.execute('u2', zoneId)).toThrow('Zone not found');
+        });
+
+        it('changes nothing when it refuses', () => {
+            const { zoneId } = openInstance('u1', 'a');
+            expect(() => core.joinZone.execute('u1', '42')).toThrow(DomainError);
+            expect(core.state.zoneOf('u1')!.id).toBe(zoneId);
+            expect(core.state.zones.get(zoneId)!.status).toBe('running');
+        });
+
+        it('sends a leaving player back to the entry zone, and closes the empty instance', () => {
+            const { zoneId } = openInstance('u1', 'a');
+            const effects = core.leaveZone.execute('u1');
+            expect(ofType(effects, 'zone.shutdown')).toEqual([{ type: 'zone.shutdown', zoneId }]);
+            expect(sentTo(effects, 'u1')).toEqual([
+                { type: 'zone.left', zoneId, reason: 'left' },
+                {
+                    type: 'zone.entered',
+                    zone: { id: entryId, type: 'dot', name: 'plaza', players: 2 },
+                },
+            ]);
+            expect(() => core.leaveZone.execute('u1')).toThrow('You are already in plaza');
         });
     });
 
     describe('LogoutUser', () => {
-        it('removes the user from its game and the chat, and frees its name', () => {
-            const { gameId } = startGame('u1', 'a');
+        it('removes the user from its instance and the chat, and frees its name', () => {
+            const { zoneId } = openInstance('u1', 'a');
             const effects = core.logoutUser.execute('u1');
             expect(effects).toEqual([
-                { type: 'game.removePlayer', gameId, userId: 'u1' },
-                { type: 'game.shutdown', gameId },
+                { type: 'zone.removePlayer', zoneId, userId: 'u1' },
+                { type: 'zone.shutdown', zoneId },
                 { type: 'chat.unregister', userId: 'u1' },
             ]);
             expect(core.isLoggedIn('u1')).toBe(false);
@@ -203,59 +254,91 @@ describe('core', () => {
         });
     });
 
-    describe('relaying game traffic', () => {
-        it('forwards inputs only for players in a game', () => {
-            expect(core.relayGameInput.execute('u1', 0, 'up')).toEqual([]);
-            const { gameId } = startGame('u1', 'a');
-            expect(core.relayGameInput.execute('u1', 1, 'up')).toEqual([
-                { type: 'game.input', gameId, userId: 'u1', seq: 1, dir: 'up' },
+    describe('relaying zone traffic', () => {
+        it('forwards events only for players in a running instance', () => {
+            expect(core.relayZoneEvent.execute('u1', 'move', { seq: 1 })).toEqual([
+                {
+                    type: 'zone.event',
+                    zoneId: entryId,
+                    userId: 'u1',
+                    event: 'move',
+                    payload: { seq: 1 },
+                },
+            ]);
+            core.createZone.execute('u1', 'dot', 'a'); // u1 now waits in a starting instance
+            expect(core.relayZoneEvent.execute('u1', 'move', {})).toEqual([]);
+            expect(core.relayZoneEvent.execute('nobody', 'move', {})).toEqual([]);
+        });
+
+        it('broadcasts to the members of that instance only', () => {
+            const { zoneId } = openInstance('u1', 'a');
+            const message = { type: 'zone.event' as const, event: 'state', payload: {} };
+            expect(core.relayZoneOutput.execute(zoneId, { type: 'broadcast', message })).toEqual([
+                { type: 'client.sendMany', userIds: ['u1'], message },
+            ]);
+            expect(core.relayZoneOutput.execute(entryId, { type: 'broadcast', message })).toEqual([
+                { type: 'client.sendMany', userIds: ['u2'], message },
             ]);
         });
 
-        it('broadcasts game output to the players of that game only', () => {
-            const { gameId } = startGame('u1', 'a');
-            startGame('u2', 'b');
-            const state = {
-                type: 'game.state' as const,
-                state: { gameId, tick: 1, arena: { width: 4, height: 4 }, players: [] },
-            };
+        it('turns zone chat posts into announcements in its room, and logs errors', () => {
+            const { zoneId } = openInstance('u1', 'arena');
             expect(
-                core.relayGameOutput.execute(gameId, { type: 'broadcast', message: state })
-            ).toEqual([{ type: 'client.sendMany', userIds: ['u1'], message: state }]);
-        });
-
-        it('turns game chat posts into announcements in the game room, and logs errors', () => {
-            const { gameId } = startGame('u1', 'arena');
-            expect(
-                core.relayGameOutput.execute(gameId, { type: 'chat.post', text: 'hello' })
+                core.relayZoneOutput.execute(zoneId, { type: 'chat.post', text: 'hello' })
             ).toEqual([
-                { type: 'chat.announce', roomId: `game:${gameId}`, author: 'arena', text: 'hello' },
+                { type: 'chat.announce', roomId: `zone:${zoneId}`, author: 'arena', text: 'hello' },
             ]);
-            expect(core.relayGameOutput.execute(gameId, { type: 'error', text: 'oops' })).toEqual([
-                { type: 'log.error', text: `game ${gameId}: oops` },
+            expect(core.relayZoneOutput.execute(zoneId, { type: 'error', text: 'oops' })).toEqual([
+                { type: 'log.error', text: `zone ${zoneId}: oops` },
             ]);
         });
     });
 
-    describe('HandleGameExit', () => {
-        it('sends players of a crashed game back to the lobby and forgets the game', () => {
-            const { gameId } = startGame('u1', 'a');
-            const effects = core.handleGameExit.execute(gameId, null);
+    describe('HandleZoneExit', () => {
+        it('sends members of a crashed instance back to the entry zone', () => {
+            const { zoneId } = openInstance('u1', 'a');
+            const effects = core.handleZoneExit.execute(zoneId, null);
             expect(sentTo(effects, 'u1')).toEqual([
-                { type: 'game.left', gameId, reason: 'the game process crashed' },
+                { type: 'zone.left', zoneId, reason: 'the zone process crashed' },
+                { type: 'system.error', text: `Zone ${zoneId}: the zone process crashed.` },
                 {
-                    type: 'system.error',
-                    text: `Game ${gameId}: the game process crashed. Back to the lobby.`,
+                    type: 'zone.entered',
+                    zone: { id: entryId, type: 'dot', name: 'plaza', players: 2 },
                 },
             ]);
-            expect(ofType(effects, 'chat.join')).toEqual([
-                { type: 'chat.join', userId: 'u1', roomId: 'lobby' },
+            expect(effects.at(-1)).toEqual({ type: 'chat.closeRoom', roomId: `zone:${zoneId}` });
+            expect(core.state.zones.has(zoneId)).toBe(false);
+            expect(core.state.zoneOf('u1')!.id).toBe(entryId);
+        });
+
+        it('opens the entry zone again when it crashes ; its members wait for it', () => {
+            const effects = core.handleZoneExit.execute(entryId, 1);
+            const newEntryId = spawnedId(effects);
+            expect(newEntryId).not.toBe(entryId);
+            expect(core.state.entryZoneId).toBe(newEntryId);
+            expect(ofType(effects, 'zone.addPlayer')).toEqual([]);
+            expect(ofType(ready(newEntryId), 'zone.addPlayer').map((e) => e.userId)).toEqual([
+                'u1',
+                'u2',
             ]);
-            expect(ofType(effects, 'chat.closeRoom')).toEqual([
-                { type: 'chat.closeRoom', roomId: `game:${gameId}` },
-            ]);
-            expect(core.state.gameOf('u1')).toBeUndefined();
-            expect(core.state.games.has(gameId)).toBe(false);
+        });
+
+        it('does not reopen an entry zone that never started : no restart loop', () => {
+            boot();
+            core.loginUser.execute('u1', 'alice', 1000);
+            const effects = core.handleZoneExit.execute(entryId, 1);
+            expect(ofType(effects, 'zone.spawn')).toEqual([]);
+            expect(ofType(effects, 'log.error')).toHaveLength(1);
+            expect(sentTo(effects, 'u1').at(-1)).toEqual({
+                type: 'system.error',
+                text: 'The world is not available, try again later.',
+            });
+        });
+
+        it('reopens nothing, and opens nothing, once the server is stopping', () => {
+            core.stopZones.execute();
+            expect(ofType(core.handleZoneExit.execute(entryId, 0), 'zone.spawn')).toEqual([]);
+            expect(() => core.createZone.execute('u1', 'dot', 'a')).toThrow('shutting down');
         });
     });
 });

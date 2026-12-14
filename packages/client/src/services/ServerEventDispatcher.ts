@@ -1,8 +1,9 @@
-import type { ServerMessage } from '@blight/protocol';
+import { DotContract, type ServerMessage } from '@blight/protocol';
 import type { SocketStatus } from './SocketClient';
 import type { useSessionStore } from '../stores/sessionStore';
 import type { useChatStore } from '../stores/chatStore';
-import type { useGameStore } from '../stores/gameStore';
+import type { useZoneStore } from '../stores/zoneStore';
+import type { useDotStore } from '../zones/dot/dotStore';
 
 /**
  * The part of SocketClient the dispatcher listens to
@@ -22,15 +23,17 @@ export class ServerEventDispatcher {
     constructor(
         private readonly session: ReturnType<typeof useSessionStore>,
         private readonly chat: ReturnType<typeof useChatStore>,
-        private readonly game: ReturnType<typeof useGameStore>
+        private readonly zone: ReturnType<typeof useZoneStore>,
+        private readonly dot: ReturnType<typeof useDotStore>
     ) {}
 
     bind(source: IServerEventSource): void {
-        const { session, chat, game } = this;
+        const { session, chat, zone } = this;
         source.onStatus((status) => {
             session.statusChanged(status);
             if (status === 'closed') {
-                game.reset();
+                zone.reset();
+                this.resetZoneViews();
             }
         });
         source.on('auth.welcome', (m) => {
@@ -47,11 +50,25 @@ export class ServerEventDispatcher {
         );
         source.on('system.info', (m) => chat.info(m.text));
         source.on('system.error', (m) => chat.error(m.text));
-        source.on('game.joined', (m) => game.joined(m.game));
-        source.on('game.left', (m) => {
-            game.left(m.gameId);
-            chat.info(`You left game ${m.gameId} (${m.reason})`);
+        source.on('zone.entered', (m) => {
+            zone.entered(m.zone);
+            this.resetZoneViews();
+            chat.info(`You entered zone ${m.zone.id} « ${m.zone.name} » (${m.zone.type})`);
         });
-        source.on('game.state', (m) => game.stateReceived(m.state));
+        source.on('zone.left', (m) => {
+            zone.left(m.zoneId);
+            chat.info(`You left zone ${m.zoneId} (${m.reason})`);
+        });
+        source.on('zone.event', (m) => {
+            const current = zone.current;
+            // one store per zone type : add a case for each new zone type the client can show
+            if (current?.type === DotContract.type) {
+                this.dot.eventReceived(current.id, m.event, m.payload);
+            }
+        });
+    }
+
+    private resetZoneViews(): void {
+        this.dot.reset();
     }
 }

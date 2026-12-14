@@ -1,8 +1,6 @@
 /**
- * Chat rooms : a user is always in exactly one room, the lobby or the room of the game they play
+ * Chat rooms : one per zone instance. A user is in the room of the zone it entered.
  */
-export const LOBBY_ROOM = 'lobby';
-
-export function gameRoom(gameId: string): string {
-    return `game:${gameId}`;
+export function zoneRoom(zoneId: string): string {
+    return `zone:${zoneId}`;
 }

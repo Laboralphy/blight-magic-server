@@ -37,8 +37,8 @@ describe('TxatChatService', () => {
         }
     });
 
-    it('keeps a user in a single room : joining a game room leaves the lobby', () => {
-        chat.joinRoom('u1', 'game:1');
+    it('keeps a user in a single room : joining a zone room leaves the previous one', () => {
+        chat.joinRoom('u1', 'zone:1');
         expect(notifier.to('u2')).toContainEqual({
             type: 'chat.presence',
             channel: 'lobby',
@@ -46,21 +46,21 @@ describe('TxatChatService', () => {
             event: 'left',
         });
         notifier.messages.length = 0;
-        chat.post('u1', 'in game');
+        chat.post('u1', 'in zone');
         expect(notifier.to('u2')).toEqual([]);
         expect(notifier.to('u1')).toHaveLength(1);
     });
 
-    it('announces on behalf of a game to the room members only', () => {
-        chat.joinRoom('u1', 'game:1');
+    it('announces on behalf of a zone to the room members only', () => {
+        chat.joinRoom('u1', 'zone:1');
         notifier.messages.length = 0;
-        chat.announce('game:1', 'arena', 'alice enters the arena.');
+        chat.announce('zone:1', 'arena', 'alice enters the arena.');
         expect(notifier.messages).toEqual([
             {
                 userId: 'u1',
                 message: {
                     type: 'chat.message',
-                    channel: 'game:1',
+                    channel: 'zone:1',
                     from: { id: '', name: 'arena', color: '#9aa0a6' },
                     text: 'alice enters the arena.',
                     ts: 1,
