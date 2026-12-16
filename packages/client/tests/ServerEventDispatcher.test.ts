@@ -8,7 +8,8 @@ import {
 } from '../src/services/ServerEventDispatcher';
 import { useSessionStore } from '../src/stores/sessionStore';
 import { useChatStore } from '../src/stores/chatStore';
-import { useGameStore } from '../src/stores/gameStore';
+import { useZoneStore } from '../src/stores/zoneStore';
+import { useDotStore } from '../src/zones/dot/dotStore';
 
 class FakeSource implements IServerEventSource {
     private readonly handlers = new Map<string, (message: ServerMessage) => void>();
@@ -40,7 +41,12 @@ describe('ServerEventDispatcher', () => {
     beforeEach(() => {
         setActivePinia(createPinia());
         source = new FakeSource();
-        new ServerEventDispatcher(useSessionStore(), useChatStore(), useGameStore()).bind(source);
+        new ServerEventDispatcher(
+            useSessionStore(),
+            useChatStore(),
+            useZoneStore(),
+            useDotStore()
+        ).bind(source);
     });
 
     it('logs the user in on welcome', () => {
@@ -63,23 +69,49 @@ describe('ServerEventDispatcher', () => {
         expect(chat.lines.at(-1)).toMatchObject({ kind: 'message', from: 'bob', text: 'hi' });
     });
 
-    it('tracks the current game and ignores states of other games', () => {
-        const game = useGameStore();
-        source.emit({ type: 'game.joined', game: { id: '1', name: 'a', type: 'dot', players: 1 } });
-        const state = { gameId: '1', tick: 1, arena: { width: 4, height: 4 }, players: [] };
-        source.emit({ type: 'game.state', state });
-        source.emit({ type: 'game.state', state: { ...state, gameId: '2', tick: 9 } });
-        expect(game.state).toEqual(state);
-        source.emit({ type: 'game.left', gameId: '1', reason: 'left' });
-        expect(game.current).toBeNull();
+    it('tracks the current zone and routes its events to the store of its type', () => {
+        const zone = useZoneStore();
+        const dot = useDotStore();
+        source.emit({
+            type: 'zone.entered',
+            zone: { id: '1', name: 'a', type: 'dot', players: 1 },
+        });
+        const state = { zoneId: '1', tick: 1, arena: { width: 4, height: 4 }, players: [] };
+        source.emit({ type: 'zone.event', event: 'state', payload: state });
+        source.emit({ type: 'zone.event', event: 'state', payload: { ...state, zoneId: '2' } });
+        source.emit({ type: 'zone.event', event: 'other', payload: { ...state, tick: 9 } });
+        expect(dot.state).toEqual(state);
+        source.emit({ type: 'zone.left', zoneId: '1', reason: 'left' });
+        expect(zone.current).toBeNull();
+        source.emit({
+            type: 'zone.entered',
+            zone: { id: '2', name: 'b', type: 'dot', players: 1 },
+        });
+        expect(dot.state).toBeNull();
+    });
+
+    it('ignores events of zone types it cannot show', () => {
+        source.emit({
+            type: 'zone.entered',
+            zone: { id: '1', name: 'a', type: 'chess', players: 1 },
+        });
+        source.emit({
+            type: 'zone.event',
+            event: 'state',
+            payload: { zoneId: '1', tick: 1, arena: { width: 4, height: 4 }, players: [] },
+        });
+        expect(useDotStore().state).toBeNull();
     });
 
     it('logs the user out when the socket closes', () => {
         source.emit({ type: 'auth.welcome', userId: 'u1', name: 'alice' });
-        source.emit({ type: 'game.joined', game: { id: '1', name: 'a', type: 'dot', players: 1 } });
+        source.emit({
+            type: 'zone.entered',
+            zone: { id: '1', name: 'a', type: 'dot', players: 1 },
+        });
         source.status('closed');
         expect(useSessionStore().loggedIn).toBe(false);
         expect(useSessionStore().error).toBe('Disconnected from the server');
-        expect(useGameStore().current).toBeNull();
+        expect(useZoneStore().current).toBeNull();
     });
 });

@@ -3,43 +3,36 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 /**
- * The dependency rule, enforced. Each layer lists what it may import ; anything else fails.
- * Relative imports are resolved to their layer ; bare imports (packages, `node:*`) are checked
- * against the layer's allowed packages.
+ * Functional core, imperative shell — enforced. Each part lists what it may import.
+ * Relative imports are resolved to their part ; bare imports (packages, `node:*`) are checked
+ * against the part's allowed packages.
  */
-type Layer = 'domain' | 'application' | 'infrastructure' | 'boot' | 'main';
+type Part = 'core' | 'shell' | 'main';
 
-const RULES: Record<Layer, { layers: Layer[]; packages: RegExp }> = {
-    // Pure : entities, rules, repository ports. Zod is used as a type language.
-    domain: { layers: ['domain'], packages: /^zod$/ },
-    // Use cases and ports. No I/O, no framework, no DI container. Shares the wire protocol types.
-    application: { layers: ['domain', 'application'], packages: /^(zod|@blight\/protocol)$/ },
-    // Adapters : may use external libraries, but never the composition root nor the DI container.
-    infrastructure: {
-        layers: ['domain', 'application', 'infrastructure'],
+const RULES: Record<Part, { parts: Part[]; packages: RegExp }> = {
+    // State, rules and use cases : no I/O, no node, no framework. Shares the wire protocol types.
+    core: { parts: ['core'], packages: /^@blight\/protocol$/ },
+    // Sockets, HTTP, chat, child processes, and the wiring of it all
+    shell: {
+        parts: ['core', 'shell'],
         packages:
-            /^(node:.*|zod|@blight\/protocol|ws|koa|@koa\/router|koa-static|@laboralphy\/o876-txat)$/,
+            /^(node:.*|zod|@blight\/protocol|@blight\/zones|ws|koa|@koa\/router|koa-static|@laboralphy\/o876-txat)$/,
     },
-    // Composition root : the only place that sees every layer, the DI container and @blight/games.
-    boot: {
-        layers: ['domain', 'application', 'infrastructure', 'boot'],
-        packages: /^(node:.*|awilix|@blight\/games)$/,
-    },
-    main: { layers: ['boot'], packages: /^node:.*$/ },
+    main: { parts: ['shell'], packages: /^node:.*$/ },
 };
 
 const SRC = path.resolve(import.meta.dirname, '../src');
 
-function layerOf(file: string): Layer {
+function partOf(file: string): Part {
     const relative = path.relative(SRC, file);
     const top = relative.split(path.sep)[0] ?? '';
     if (top === 'main.ts') {
         return 'main';
     }
     if (top in RULES) {
-        return top as Layer;
+        return top as Part;
     }
-    throw new Error(`File outside of any layer: src/${relative} — add it to RULES`);
+    throw new Error(`File outside of core/ and shell/: src/${relative} — add it to RULES`);
 }
 
 function sourceFiles(dir: string): string[] {
@@ -67,16 +60,16 @@ describe('architecture', () => {
     it.each(files.map((f) => [path.relative(SRC, f), f]))(
         '%s respects the dependency rule',
         (_, file) => {
-            const layer = layerOf(file);
-            const rule = RULES[layer];
+            const part = partOf(file);
+            const rule = RULES[part];
             const violations = importsOf(file).filter((specifier) => {
                 if (specifier.startsWith('.')) {
-                    const target = layerOf(path.resolve(path.dirname(file), specifier));
-                    return !rule.layers.includes(target);
+                    const target = partOf(path.resolve(path.dirname(file), specifier));
+                    return !rule.parts.includes(target);
                 }
                 return !rule.packages.test(specifier);
             });
-            expect(violations, `${layer} may not import these`).toEqual([]);
+            expect(violations, `${part} may not import these`).toEqual([]);
         }
     );
 

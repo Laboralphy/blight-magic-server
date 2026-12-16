@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { useGameStore } from '../stores/gameStore';
+import { DotContract } from '@blight/zones/dot/protocol';
 import { useSessionStore } from '../stores/sessionStore';
+import { useZoneStore } from '../stores/zoneStore';
 import ChatPanel from '../components/ChatPanel.vue';
-import GameCanvas from '../components/GameCanvas.vue';
+import DotCanvas from '../zones/dot/DotCanvas.vue';
 
 const session = useSessionStore();
-const game = useGameStore();
+const zone = useZoneStore();
 </script>
 
 <template>
@@ -13,21 +14,23 @@ const game = useGameStore();
         <section class="stage">
             <header>
                 <strong>{{ session.name }}</strong>
-                <span v-if="game.current">
-                    — game {{ game.current.id }} « {{ game.current.name }} » ({{
-                        game.current.type
+                <span v-if="zone.current">
+                    — zone {{ zone.current.id }} « {{ zone.current.name }} » ({{
+                        zone.current.type
                     }})
                 </span>
-                <span v-else> — lobby</span>
             </header>
-            <GameCanvas v-if="game.current" />
-            <div v-else class="lobby">
-                <p>You are in the lobby.</p>
-                <p>
-                    Type <code>/create dot arena</code> to start a game, <code>/list</code> to see
-                    running games, <code>/help</code> for all commands.
-                </p>
-            </div>
+            <!-- one view per zone type -->
+            <DotCanvas v-if="zone.current?.type === DotContract.type" />
+            <p v-else-if="zone.current" class="waiting">
+                This client cannot show zones of type "{{ zone.current.type }}" yet.
+            </p>
+            <p v-else class="waiting">On the way to a zone…</p>
+            <p class="help">
+                Type <code>/create dot arena</code> to open a zone instance, <code>/list</code> to
+                see running zones, <code>/leave</code> to go back to the entry zone,
+                <code>/help</code> for all commands.
+            </p>
         </section>
         <ChatPanel class="chat" />
     </div>
@@ -48,7 +51,8 @@ const game = useGameStore();
     gap: 8px;
     min-height: 0;
 }
-.lobby {
+.waiting,
+.help {
     color: var(--muted);
 }
 @media (max-width: 720px) {

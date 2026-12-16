@@ -1,8 +1,7 @@
 import { z } from 'zod';
-import { DirectionSchema } from '../game/Direction';
 
 /**
- * IPC messages sent by the main process to a game child process
+ * IPC messages sent by the main process to a zone process
  */
 export const ParentToChildSchema = z.discriminatedUnion('type', [
     z.object({
@@ -14,11 +13,12 @@ export const ParentToChildSchema = z.discriminatedUnion('type', [
         type: z.literal('player.leave'),
         userId: z.string(),
     }),
+    /** a zone event sent by a player ; its payload is validated by the zone's contract */
     z.object({
-        type: z.literal('player.input'),
+        type: z.literal('player.event'),
         userId: z.string(),
-        seq: z.number().int().nonnegative(),
-        dir: DirectionSchema,
+        event: z.string().min(1),
+        payload: z.unknown(),
     }),
     z.object({
         type: z.literal('shutdown'),
