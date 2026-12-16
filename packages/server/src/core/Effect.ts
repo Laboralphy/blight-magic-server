@@ -1,8 +1,8 @@
 import type { ServerMessage } from '@blight/protocol';
 
 /**
- * Something the core wants done in the outside world. The core only describes it ;
- * the shell's EffectRunner performs it, in order.
+ * An effect is an order returned by the core, sent to the shell
+ * The shell has the responsibility to execute this order, via the EffectRunner
  */
 export type Effect =
     // clients

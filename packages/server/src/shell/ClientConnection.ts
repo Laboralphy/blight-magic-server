@@ -50,6 +50,9 @@ export class ClientConnection {
         this.runner.run(this.core.logoutUser.execute(this.sessionId));
     }
 
+    /**
+     * This function is called when a client sends basic communication messages
+     */
     private dispatch(message: ClientMessage): void {
         const { sessionId, core, runner } = this;
         if (!core.isLoggedIn(sessionId)) {
