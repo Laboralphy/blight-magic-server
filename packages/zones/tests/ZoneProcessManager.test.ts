@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import type { ChildToParent, DotState } from '@blight/protocol';
+import type { ChildToParent } from '@blight/protocol';
+import type { DotState } from '../src/zones/dot/protocol/protocol';
 import { ZoneProcessLauncher } from '../src/host/ZoneProcessLauncher';
 import { ZoneProcessManager } from '../src/host/ZoneProcessManager';
 

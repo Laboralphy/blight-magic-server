@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onMounted, ref, watch } from 'vue';
-import type { Direction, DotState } from '@blight/protocol';
+import type { Direction, DotState } from '@blight/zones/dot/protocol';
 import { useSessionStore } from '../../stores/sessionStore';
 import { useDotStore } from './dotStore';
 

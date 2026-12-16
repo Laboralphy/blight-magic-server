@@ -1,4 +1,4 @@
-import type { Arena, Direction, DotContract, DotState } from '@blight/protocol';
+import type { Arena, Direction, DotContract, DotState } from './protocol/protocol';
 import type { IZone } from '../../api/IZone';
 import type { ZoneApi } from '../../api/ZoneApi';
 import type { ZonePlayer } from '../../api/ZonePlayer';

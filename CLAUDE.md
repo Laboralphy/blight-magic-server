@@ -24,14 +24,18 @@ packages consumed as TS source (no build step except the client). Children run t
   (today: the persistent entry zone, opened at boot and reopened if it crashes). Instances close when
   empty and are visible only when running; `maxZones` caps them. `@blight/zones`' `ZoneProcessManager`
   only drives processes: spawn, relay, shut down.
-- Wire messages are defined only in `@blight/protocol`. Client→main messages are zod-validated in
+- Wire messages are defined in `@blight/protocol` (envelopes, IPC, the `ZoneContract` shape), except each
+  zone's own events, which live with the zone (see Zones). Client→main messages are zod-validated in
   `ClientConnection`, main→child messages in `ParentChannel`. Child→main messages are trusted and not
   validated (hot path).
 - Zones (`@blight/zones`): one server = one game = one client. A zone (`IZone`) is a controller class
   for one piece of game logic. It gets a `ZoneApi<Contract>` in its constructor, declares handlers in
   `init()`, and emits through methods. Each zone instance runs in its own child process (`ZoneRuntime`).
-  Zones never persist: they receive and export player data. Contracts (event names + zod schemas) live in
-  `@blight/protocol/src/zones/`, one folder per zone, bundled in `zones/index.ts`. Client event payloads
+  Zones never persist: they receive and export player data. A zone's contract (event names + zod schemas)
+  and data types live with it, in `packages/zones/src/zones/<type>/protocol/`, exported by `protocol.ts`.
+  The client imports them as `@blight/zones/<type>/protocol`, the only part of `@blight/zones` it may
+  import; a `protocol/` folder imports only zod, `@blight/protocol` and its own files (browser-safe).
+  Both rules are enforced by architecture tests. Client event payloads
   are validated in the zone process (`ZoneHost`). Zone types are registered by hand in
   `packages/zones/src/zones/index.ts`. The client has one view and store per zone type in
   `packages/client/src/zones/<type>/`, picked from the type of `zone.entered`.

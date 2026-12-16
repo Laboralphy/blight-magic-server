@@ -1,4 +1,5 @@
-import { DotContract, type ServerMessage } from '@blight/protocol';
+import type { ServerMessage } from '@blight/protocol';
+import { DotContract } from '@blight/zones/dot/protocol';
 import type { SocketStatus } from './SocketClient';
 import type { useSessionStore } from '../stores/sessionStore';
 import type { useChatStore } from '../stores/chatStore';

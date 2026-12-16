@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { DotContract } from '@blight/protocol';
+import { DotContract } from '@blight/zones/dot/protocol';
 import { useSessionStore } from '../stores/sessionStore';
 import { useZoneStore } from '../stores/zoneStore';
 import ChatPanel from '../components/ChatPanel.vue';

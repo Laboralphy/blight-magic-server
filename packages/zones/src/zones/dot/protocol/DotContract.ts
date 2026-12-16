@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { ZoneContract } from '../ZoneContract';
+import type { ZoneContract } from '@blight/protocol';
 import { DirectionSchema } from './Direction';
 import { DotStateSchema } from './DotState';
 

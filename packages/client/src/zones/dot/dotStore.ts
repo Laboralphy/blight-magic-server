@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia';
 import { ref } from 'vue';
-import type { ClientEventPayload, Direction, DotContract, DotState } from '@blight/protocol';
+import type { ClientEventPayload } from '@blight/protocol';
+import type { Direction, DotContract, DotState } from '@blight/zones/dot/protocol';
 import { socket } from '../../services/socket';
 
 /**

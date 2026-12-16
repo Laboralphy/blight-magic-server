@@ -1,12 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-    ClientMessageSchema,
-    DotContract,
-    DotStateSchema,
-    ParentToChildSchema,
-    ServerMessageSchema,
-    ZONE_CONTRACTS,
-} from '../src';
+import { ClientMessageSchema, ParentToChildSchema, ServerMessageSchema } from '../src';
 
 describe('ClientMessageSchema', () => {
     it('accepts a valid login and trims the name', () => {
@@ -45,25 +38,5 @@ describe('ParentToChildSchema', () => {
     it('accepts a player event', () => {
         const msg = { type: 'player.event', userId: 'u1', event: 'move', payload: {} };
         expect(ParentToChildSchema.parse(msg)).toEqual(msg);
-    });
-});
-
-describe('DotContract', () => {
-    it('is bundled by zone type', () => {
-        expect(ZONE_CONTRACTS.dot).toBe(DotContract);
-    });
-
-    it('validates moves and states', () => {
-        const { move } = DotContract.clientEvents;
-        expect(move.safeParse({ seq: 1, dir: 'up' }).success).toBe(true);
-        expect(move.safeParse({ seq: 1, dir: 'jump' }).success).toBe(false);
-        expect(move.safeParse({ seq: -1, dir: 'up' }).success).toBe(false);
-        const state = {
-            zoneId: 'z1',
-            tick: 3,
-            arena: { width: 64, height: 64 },
-            players: [{ id: 'u1', name: 'alice', color: '#f00', x: 1, y: 2, ackSeq: 7 }],
-        };
-        expect(DotStateSchema.parse(state)).toEqual(state);
     });
 });

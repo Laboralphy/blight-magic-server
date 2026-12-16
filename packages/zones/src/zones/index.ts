@@ -1,7 +1,7 @@
-import { DotContract } from '@blight/protocol';
 import { ZoneDefinition } from '../api/ZoneDefinition';
 import { ZoneRegistry } from '../ZoneRegistry';
 import { DotZone } from './dot/DotZone';
+import { DotContract } from './dot/protocol/protocol';
 
 /**
  * Every zone type of the game, wired by hand.

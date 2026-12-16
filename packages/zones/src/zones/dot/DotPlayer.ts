@@ -1,4 +1,4 @@
-import type { Arena, Direction, DotPlayerState } from '@blight/protocol';
+import type { Arena, Direction, DotPlayerState } from './protocol/protocol';
 
 interface PendingInput {
     seq: number;

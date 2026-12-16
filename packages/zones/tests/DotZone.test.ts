@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { type ChildToParent, DotContract, type DotState } from '@blight/protocol';
+import type { ChildToParent } from '@blight/protocol';
+import { DotContract, type DotState } from '../src/zones/dot/protocol/protocol';
 import { ZoneDefinition } from '../src/api/ZoneDefinition';
 import { ZoneRuntime } from '../src/child/ZoneRuntime';
 import { DotZone } from '../src/zones/dot/DotZone';

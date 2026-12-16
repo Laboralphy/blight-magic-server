@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { DotState, ServerMessage, ZoneSummary } from '@blight/protocol';
+import type { ServerMessage, ZoneSummary } from '@blight/protocol';
+import type { DotState } from '@blight/zones/dot/protocol';
 import { Application } from '../src/shell/Application';
 import { readSettings } from '../src/shell/settings';
 import { TestClient } from './helpers/TestClient';

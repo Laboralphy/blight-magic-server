@@ -4,7 +4,8 @@
     "private": true,
     "type": "module",
     "exports": {
-        ".": "./src/index.ts"
+        ".": "./src/index.ts",
+        "./*/protocol": "./src/zones/*/protocol/protocol.ts"
     },
     "scripts": {
         "typecheck": "tsc --noEmit -p tsconfig.json"
@@ -12,6 +13,6 @@
     "dependencies": {
         "@blight/protocol": "*",
         "tsx": "^4.23.15",
-        "zod": "^4.6.5"
+        "zod": "^4.6.7"
     }
 }
