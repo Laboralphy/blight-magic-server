@@ -1,10 +1,14 @@
 import type { ServerMessage } from '@blight/protocol';
-import { DotContract } from '@blight/zones/dot/protocol';
 import type { SocketStatus } from './SocketClient';
 import type { useSessionStore } from '../stores/sessionStore';
 import type { useChatStore } from '../stores/chatStore';
 import type { useZoneStore } from '../stores/zoneStore';
+
+import { DotContract } from '@blight/zones/dot/protocol';
 import type { useDotStore } from '../zones/dot/dotStore';
+
+import { DotV2Contract } from '@blight/zones/dotv2/protocol';
+import type { useDotV2Store } from '../zones/dotv2/dotv2Store';
 
 /**
  * The part of SocketClient the dispatcher listens to
@@ -17,19 +21,22 @@ export interface IServerEventSource {
     onStatus(listener: (status: SocketStatus) => void): void;
 }
 
+type ServerEventDispatcherOptions = {
+    session: ReturnType<typeof useSessionStore>;
+    chat: ReturnType<typeof useChatStore>;
+    zone: ReturnType<typeof useZoneStore>;
+    dot: ReturnType<typeof useDotStore>;
+    dotv2: ReturnType<typeof useDotV2Store>;
+};
+
 /**
  * Routes every server message to the store that owns the matching state
  */
 export class ServerEventDispatcher {
-    constructor(
-        private readonly session: ReturnType<typeof useSessionStore>,
-        private readonly chat: ReturnType<typeof useChatStore>,
-        private readonly zone: ReturnType<typeof useZoneStore>,
-        private readonly dot: ReturnType<typeof useDotStore>
-    ) {}
+    constructor(private readonly options: ServerEventDispatcherOptions) {}
 
     bind(source: IServerEventSource): void {
-        const { session, chat, zone } = this;
+        const { session, chat, zone } = this.options;
         source.onStatus((status) => {
             session.statusChanged(status);
             if (status === 'closed') {
@@ -63,13 +70,19 @@ export class ServerEventDispatcher {
         source.on('zone.event', (m) => {
             const current = zone.current;
             // one store per zone type : add a case for each new zone type the client can show
-            if (current?.type === DotContract.type) {
-                this.dot.eventReceived(current.id, m.event, m.payload);
+            if (!current) {
+                return;
+            }
+            if (current.type === DotContract.type) {
+                this.options.dot.eventReceived(current.id, m.event, m.payload);
+            } else if (current.type === DotV2Contract.type) {
+                this.options.dotv2.eventReceived(current.id, m.event, m.payload);
             }
         });
     }
 
     private resetZoneViews(): void {
-        this.dot.reset();
+        this.options.dot.reset();
+        this.options.dotv2.reset();
     }
 }

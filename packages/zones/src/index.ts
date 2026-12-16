@@ -11,5 +11,3 @@ export * from './child/IParentChannel';
 export * from './child/ZoneHost';
 export * from './child/ZoneRuntime';
 export * from './zones';
-export * from './zones/dot/DotZone';
-export * from './zones/dot/DotPlayer';

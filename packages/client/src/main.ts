@@ -8,10 +8,15 @@ import { useChatStore } from './stores/chatStore';
 import { useZoneStore } from './stores/zoneStore';
 import { useDotStore } from './zones/dot/dotStore';
 import './style.css';
+import { useDotV2Store } from './zones/dotv2/dotv2Store';
 
 const app = createApp(App);
 app.use(createPinia());
-new ServerEventDispatcher(useSessionStore(), useChatStore(), useZoneStore(), useDotStore()).bind(
-    socket
-);
+new ServerEventDispatcher({
+    session: useSessionStore(),
+    chat: useChatStore(),
+    zone: useZoneStore(),
+    dot: useDotStore(),
+    dotv2: useDotV2Store(),
+}).bind(socket);
 app.mount('#app');

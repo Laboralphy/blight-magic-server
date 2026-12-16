@@ -10,6 +10,7 @@ import { useSessionStore } from '../src/stores/sessionStore';
 import { useChatStore } from '../src/stores/chatStore';
 import { useZoneStore } from '../src/stores/zoneStore';
 import { useDotStore } from '../src/zones/dot/dotStore';
+import { useDotV2Store } from '../src/zones/dotv2/dotv2Store';
 
 class FakeSource implements IServerEventSource {
     private readonly handlers = new Map<string, (message: ServerMessage) => void>();
@@ -41,12 +42,13 @@ describe('ServerEventDispatcher', () => {
     beforeEach(() => {
         setActivePinia(createPinia());
         source = new FakeSource();
-        new ServerEventDispatcher(
-            useSessionStore(),
-            useChatStore(),
-            useZoneStore(),
-            useDotStore()
-        ).bind(source);
+        new ServerEventDispatcher({
+            session: useSessionStore(),
+            chat: useChatStore(),
+            zone: useZoneStore(),
+            dot: useDotStore(),
+            dotv2: useDotV2Store(),
+        }).bind(source);
     });
 
     it('logs the user in on welcome', () => {
