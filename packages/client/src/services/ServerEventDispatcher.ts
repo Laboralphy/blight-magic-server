@@ -3,12 +3,9 @@ import type { SocketStatus } from './SocketClient';
 import type { useSessionStore } from '../stores/sessionStore';
 import type { useChatStore } from '../stores/chatStore';
 import type { useZoneStore } from '../stores/zoneStore';
-
 import { DotContract } from '@blight/zones/dot/protocol';
-import type { useDotStore } from '../zones/dot/dotStore';
-
 import { DotV2Contract } from '@blight/zones/dotv2/protocol';
-import type { useDotV2Store } from '../zones/dotv2/dotv2Store';
+import type { IZoneStore } from '../zones/IZoneStore';
 
 /**
  * The part of SocketClient the dispatcher listens to
@@ -25,8 +22,8 @@ type ServerEventDispatcherOptions = {
     session: ReturnType<typeof useSessionStore>;
     chat: ReturnType<typeof useChatStore>;
     zone: ReturnType<typeof useZoneStore>;
-    dot: ReturnType<typeof useDotStore>;
-    dotv2: ReturnType<typeof useDotV2Store>;
+    dot: IZoneStore;
+    dotv2: IZoneStore;
 };
 
 /**
