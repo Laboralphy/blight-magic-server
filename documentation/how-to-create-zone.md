@@ -36,12 +36,12 @@ packages/zones/src/zones/
         └── protocol.ts         ← exports everything in the folder
 
 packages/client/src/
-├── zones/<type>/               ← client side of the zone
-│   ├── <type>Store.ts          ← Pinia store: state received, events sent
-│   └── <Name>View.vue          ← the view
-├── services/ServerEventDispatcher.ts   ← wiring: routes zone events to the store
-├── main.ts                             ← wiring: gives the store to the dispatcher
-└── views/MainView.vue                  ← wiring: shows the view
+└── zones/
+    ├── clientZones.ts          ← client registry: one line per zone type
+    ├── IZoneStore.ts           ← what every zone store must offer
+    └── <type>/                 ← client side of the zone
+        ├── <type>Store.ts      ← Pinia store: state received, events sent
+        └── <Name>View.vue      ← the view
 ```
 
 Nothing changes in `packages/server` nor in `packages/protocol`.
@@ -158,8 +158,10 @@ Folder: `packages/client/src/zones/<type>/`
     - The store id (`'dungeon'`) **must be unique**. Two stores with the same id silently share one
       instance: a copied store still saying `'dot'` breaks both zones without any error.
     - Name the function after the zone (`useDungeonStore`), not `useDotStore`.
-    - It needs `eventReceived(zoneId, event, payload)`, called for every event of the zone, and `reset()`,
-      called when the player enters another zone or the connection closes.
+    - It must match `IZoneStore` (`zones/IZoneStore.ts`): `eventReceived(zoneId, event, payload)`,
+      called for every event of the zone, and `reset()`, called when the player enters another zone or
+      the connection closes. Nothing to declare: having both functions is enough, and the registry line
+      below does not compile otherwise.
     - Events are sent with `socket.send({ type: 'zone.event', event: 'move', payload })`. Type the payload
       with `ClientEventPayload<typeof DungeonContract, 'move'>`.
 - [ ] **View** (`<Name>View.vue`, `DotCanvas.vue` for `dot`): reads the store, calls its functions. Use
@@ -172,44 +174,31 @@ Folder: `packages/client/src/zones/<type>/`
 
 ### How to wire the new interaction between the client and the new Zone
 
-Three files, plus one test.
+One file: `packages/client/src/zones/clientZones.ts`.
 
-- [ ] **`services/ServerEventDispatcher.ts`**: the dispatcher receives every store in one options object.
-    - import the contract and the store type:
-      ```ts
-      import { DungeonContract } from '@blight/zones/dungeon/protocol';
-      import type { useDungeonStore } from '../zones/dungeon/dungeonStore';
-      ```
-    - add a field to `ServerEventDispatcherOptions`:
-      ```ts
-      dungeon: ReturnType<typeof useDungeonStore>;
-      ```
-    - in the `zone.event` handler, add a branch:
-      ```ts
-      } else if (current.type === DungeonContract.type) {
-          this.options.dungeon.eventReceived(current.id, m.event, m.payload);
-      }
-      ```
-      Without it, the zone's events are dropped and the view never updates;
-    - in `resetZoneViews()`, add `this.options.dungeon.reset();`.
-- [ ] **`main.ts`**: import `useDungeonStore` and add the field to the options object:
+- [ ] **Import** the contract, the view and the store:
     ```ts
-    new ServerEventDispatcher({
-        …
-        dot: useDotStore(),
-        dungeon: useDungeonStore(),
-    }).bind(socket);
+    import { DungeonContract } from '@blight/zones/dungeon/protocol';
+    import DungeonView from './dungeon/DungeonView.vue';
+    import { useDungeonStore } from './dungeon/dungeonStore';
     ```
-- [ ] **`views/MainView.vue`**: import the contract and the view, and add the view **as a `v-else-if`**
-  in the chain of zone views:
-    ```vue
-    <DotCanvas v-if="zone.current?.type === DotContract.type" />
-    <DungeonView v-else-if="zone.current?.type === DungeonContract.type" />
-    <p v-else-if="zone.current" class="waiting">This client cannot show zones of type …</p>
+- [ ] **Add one line** to `clientZones`:
+    ```ts
+    { type: DungeonContract.type, view: DungeonView, useStore: useDungeonStore },
     ```
-    A second `v-if` breaks the chain: the "cannot show" message would appear under the other views.
-- [ ] **`tests/ServerEventDispatcher.test.ts`**: add `dungeon: useDungeonStore()` to the options object
-  passed to `new ServerEventDispatcher({ … })`, or the check does not compile.
+    Give the store **function** (`useDungeonStore`), not the store (`useDungeonStore()`): a Pinia store
+    can only be created once Pinia is installed, and `main.ts` calls the function at that moment.
+
+That's all. From this list:
+
+- `main.ts` builds the stores and gives them to `ServerEventDispatcher` as a `Map` by zone type;
+- the dispatcher sends each `zone.event` to the store of the current zone's type, and resets every store
+  when the player changes zone or the connection closes;
+- `MainView.vue` shows the view of the current zone's type with `<component :is>`.
+
+None of these files changes when a zone is added. `tests/ServerEventDispatcher.test.ts` builds its own
+`Map` (`new Map<string, IZoneStore>([...])`) and does not need the new zone either. It doesn't import
+`clientZones.ts`, because the client tests cannot load `.vue` files.
 
 ### Tests and checking
 
@@ -225,7 +214,8 @@ Three files, plus one test.
 |---|---|
 | server refuses to start: `zone type "dot" is registered twice` | `type` not changed in the copied contract |
 | `/create <type> …` answers `Unknown zone type` | registry line in `packages/zones/src/zones/index.ts` |
-| `This client cannot show zones of type "<type>" yet.` | view not added in `MainView.vue` |
-| the "cannot show" message appears under another zone's view | `v-if` instead of `v-else-if` in `MainView.vue` |
-| the view appears but never updates | dispatcher branch, or two stores sharing the same id |
-| typecheck error in `main.ts` or `ServerEventDispatcher.test.ts` | field added to `ServerEventDispatcherOptions` but not to the options object passed there |
+| `This client cannot show zones of type "<type>" yet.` | line in `packages/client/src/zones/clientZones.ts` |
+| typecheck error on the `clientZones.ts` line, about `useStore` | the store lacks `eventReceived` or `reset`, or `useDungeonStore()` given instead of `useDungeonStore` |
+| typecheck error on a `@blight/zones/...` import | path not of the form `@blight/zones/<type>/protocol` |
+| the view appears but never updates | two stores sharing the same id, or `eventReceived` ignoring the event |
+| the wrong view appears, or a view never updates | a copied line in `clientZones.ts` still says `DotContract.type`: the same type is listed twice (the view comes from the first line, the store from the last) |

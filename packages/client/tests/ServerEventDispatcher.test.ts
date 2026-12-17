@@ -11,6 +11,7 @@ import { useChatStore } from '../src/stores/chatStore';
 import { useZoneStore } from '../src/stores/zoneStore';
 import { useDotStore } from '../src/zones/dot/dotStore';
 import { useDotV2Store } from '../src/zones/dotv2/dotv2Store';
+import type { IZoneStore } from '../src/zones/IZoneStore';
 
 class FakeSource implements IServerEventSource {
     private readonly handlers = new Map<string, (message: ServerMessage) => void>();
@@ -46,8 +47,10 @@ describe('ServerEventDispatcher', () => {
             session: useSessionStore(),
             chat: useChatStore(),
             zone: useZoneStore(),
-            dot: useDotStore(),
-            dotv2: useDotV2Store(),
+            zoneStores: new Map<string, IZoneStore>([
+                ['dot', useDotStore()],
+                ['dotv2', useDotV2Store()],
+            ]),
         }).bind(source);
     });
 

@@ -3,8 +3,6 @@ import type { SocketStatus } from './SocketClient';
 import type { useSessionStore } from '../stores/sessionStore';
 import type { useChatStore } from '../stores/chatStore';
 import type { useZoneStore } from '../stores/zoneStore';
-import { DotContract } from '@blight/zones/dot/protocol';
-import { DotV2Contract } from '@blight/zones/dotv2/protocol';
 import type { IZoneStore } from '../zones/IZoneStore';
 
 /**
@@ -22,8 +20,7 @@ type ServerEventDispatcherOptions = {
     session: ReturnType<typeof useSessionStore>;
     chat: ReturnType<typeof useChatStore>;
     zone: ReturnType<typeof useZoneStore>;
-    dot: IZoneStore;
-    dotv2: IZoneStore;
+    zoneStores: ReadonlyMap<string, IZoneStore>; // replaces dot + dotv2
 };
 
 /**
@@ -66,20 +63,17 @@ export class ServerEventDispatcher {
         });
         source.on('zone.event', (m) => {
             const current = zone.current;
-            // one store per zone type : add a case for each new zone type the client can show
-            if (!current) {
-                return;
-            }
-            if (current.type === DotContract.type) {
-                this.options.dot.eventReceived(current.id, m.event, m.payload);
-            } else if (current.type === DotV2Contract.type) {
-                this.options.dotv2.eventReceived(current.id, m.event, m.payload);
+            if (current) {
+                this.options.zoneStores
+                    .get(current.type)
+                    ?.eventReceived(current.id, m.event, m.payload);
             }
         });
     }
 
     private resetZoneViews(): void {
-        this.options.dot.reset();
-        this.options.dotv2.reset();
+        for (const store of this.options.zoneStores.values()) {
+            store.reset();
+        }
     }
 }

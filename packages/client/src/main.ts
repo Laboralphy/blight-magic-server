@@ -6,9 +6,8 @@ import { ServerEventDispatcher } from './services/ServerEventDispatcher';
 import { useSessionStore } from './stores/sessionStore';
 import { useChatStore } from './stores/chatStore';
 import { useZoneStore } from './stores/zoneStore';
-import { useDotStore } from './zones/dot/dotStore';
 import './style.css';
-import { useDotV2Store } from './zones/dotv2/dotv2Store';
+import { clientZones } from './zones/clientZones';
 
 const app = createApp(App);
 app.use(createPinia());
@@ -16,7 +15,6 @@ new ServerEventDispatcher({
     session: useSessionStore(),
     chat: useChatStore(),
     zone: useZoneStore(),
-    dot: useDotStore(),
-    dotv2: useDotV2Store(),
+    zoneStores: new Map(clientZones.map((z) => [z.type, z.useStore()])),
 }).bind(socket);
 app.mount('#app');
