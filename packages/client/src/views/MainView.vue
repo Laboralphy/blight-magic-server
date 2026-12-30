@@ -1,12 +1,14 @@
 <script setup lang="ts">
-import { DotContract } from '@blight/zones/dot/protocol';
 import { useSessionStore } from '../stores/sessionStore';
 import { useZoneStore } from '../stores/zoneStore';
 import ChatPanel from '../components/ChatPanel.vue';
-import DotCanvas from '../zones/dot/DotCanvas.vue';
+import { computed } from 'vue';
+import { clientZones } from '../zones/clientZones';
 
 const session = useSessionStore();
 const zone = useZoneStore();
+
+const view = computed(() => clientZones.find((z) => z.type === zone.current?.type)?.view);
 </script>
 
 <template>
@@ -21,7 +23,7 @@ const zone = useZoneStore();
                 </span>
             </header>
             <!-- one view per zone type -->
-            <DotCanvas v-if="zone.current?.type === DotContract.type" />
+            <component :is="view" v-if="view" />
             <p v-else-if="zone.current" class="waiting">
                 This client cannot show zones of type "{{ zone.current.type }}" yet.
             </p>
