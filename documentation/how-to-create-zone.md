@@ -144,6 +144,9 @@ Do not write huge classes with multiple responsibilities. Split your classes int
 - Code outside `protocol/` runs only in the zone process: it may use Node, but the client must never
   import it.
 - Data types the client needs go in `protocol/`, not here.
+- Look in `packages/zones/src/mechanics/` first: it holds the pieces any zone can use, such as `Level`
+  (walls and movement). See `ExplorationZone` for an example. A mechanic must not import a zone, `ZoneApi`
+  or a contract.
 
 ## Creating client side zone
 

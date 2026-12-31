@@ -39,5 +39,9 @@ packages consumed as TS source (no build step except the client). Children run t
   are validated in the zone process (`ZoneHost`). Zone types are registered by hand in
   `packages/zones/src/zones/index.ts`. The client has one view and store per zone type in
   `packages/client/src/zones/<type>/`, picked from the type of `zone.entered`.
+- Code shared by several zones lives in `packages/zones/src/mechanics/` (`Level`: walls and movement, over
+  `@laboralphy/raycaster386`). A mechanic changes its own state and returns what happened; it knows no
+  zone, `ZoneApi` or contract (enforced by an architecture test). Zones compose mechanics, they do not
+  inherit from them. Code goes there if clearly generic, or once a second zone needs it.
 - Gateway relay: clients only ever connect to main. Chat (txat) lives only in main, kept minimal.
 - Prettier: 4 spaces, single quotes, width 100.

@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest';
  * it must stay browser-safe. It may import zod, @blight/protocol, and its own files only.
  */
 const ZONES = path.resolve(import.meta.dirname, '../src/zones');
+const MECHANICS = path.resolve(import.meta.dirname, '../src/mechanics');
 
 function protocolFiles(): string[] {
     return fs
@@ -52,4 +53,20 @@ describe('zone protocols', () => {
             expect(violations).toEqual([]);
         }
     );
+});
+
+/**
+ * A mechanic is reusable by any zone : it knows neither the zones, nor their api and contracts
+ */
+describe('mechanics', () => {
+    const files = fs.readdirSync(MECHANICS).filter((name) => name.endsWith('.ts'));
+
+    it.each(files)('%s imports only the raycaster and other mechanics', (name) => {
+        const violations = importsOf(path.join(MECHANICS, name)).filter((specifier) =>
+            specifier.startsWith('.')
+                ? path.dirname(path.resolve(MECHANICS, specifier)) !== MECHANICS
+                : !specifier.startsWith('@laboralphy/raycaster386')
+        );
+        expect(violations).toEqual([]);
+    });
 });
