@@ -7,6 +7,8 @@ export const ExplorationPlayerStateSchema = z.object({
     /** centre of the player, in world units */
     x: z.number(),
     y: z.number(),
+    /** where the player looks, in radians, from -PI to PI : 0 is east, PI / 2 is south */
+    angle: z.number(),
     /** radius of the player, in world units */
     size: z.number(),
     /** sequence number of the last move applied, for client-side prediction */

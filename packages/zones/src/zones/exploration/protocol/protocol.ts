@@ -3,4 +3,5 @@
  */
 export * from './ExplorationContract';
 export * from './ExplorationLevel';
+export * from './ExplorationMove';
 export * from './ExplorationState';

@@ -1,11 +1,6 @@
 import { Actor } from '@laboralphy/raycaster386/simulation';
 import type { Level, Position } from '../../mechanics/Level';
-import type { ExplorationPlayerState } from './protocol/protocol';
-
-interface PendingMove {
-    seq: number;
-    angle: number;
-}
+import type { ExplorationMove, ExplorationPlayerState } from './protocol/protocol';
 
 /** radius, in world units */
 const SIZE = 16;
@@ -15,11 +10,11 @@ const STEP = 8;
 const MAX_PENDING_MOVES = 5;
 
 /**
- * A player walking in a level
+ * A player looking and walking around a level
  */
 export class ExplorationPlayer {
     private readonly actor: Actor;
-    private readonly pendingMoves: PendingMove[] = [];
+    private readonly pendingMoves: ExplorationMove[] = [];
     /** moves it may make now : one more per tick, so that sending faster is not walking faster */
     private allowedMoves = 0;
     private ackSeq = -1;
@@ -39,9 +34,9 @@ export class ExplorationPlayer {
     /**
      * Queue a move ; it will be applied on the next ticks
      */
-    queueMove(seq: number, angle: number): void {
-        if (seq > this.ackSeq && this.pendingMoves.length < MAX_PENDING_MOVES) {
-            this.pendingMoves.push({ seq, angle });
+    queueMove(move: ExplorationMove): void {
+        if (move.seq > this.ackSeq && this.pendingMoves.length < MAX_PENDING_MOVES) {
+            this.pendingMoves.push(move);
         }
     }
 
@@ -53,11 +48,26 @@ export class ExplorationPlayer {
         this.allowedMoves = Math.min(this.allowedMoves + 1, MAX_PENDING_MOVES);
         const moves = this.pendingMoves.splice(0, this.allowedMoves);
         this.allowedMoves -= moves.length;
-        for (const { seq, angle } of moves) {
-            level.move(this.actor, Math.cos(angle) * STEP, Math.sin(angle) * STEP);
-            this.ackSeq = seq;
+        for (const move of moves) {
+            this.apply(move, level);
         }
         return moves.length > 0;
+    }
+
+    private apply({ seq, angle, forward, strafe }: ExplorationMove, level: Level): void {
+        this.actor.position.angle = angle;
+        this.ackSeq = seq;
+        if (forward !== 0 || strafe !== 0) {
+            // walking on both axes is not faster than on one
+            const step = STEP / Math.hypot(forward, strafe);
+            const cos = Math.cos(angle);
+            const sin = Math.sin(angle);
+            level.move(
+                this.actor,
+                (forward * cos - strafe * sin) * step,
+                (forward * sin + strafe * cos) * step
+            );
+        }
     }
 
     toState(): ExplorationPlayerState {
@@ -67,6 +77,7 @@ export class ExplorationPlayer {
             color: this.color,
             x: this.actor.position.x,
             y: this.actor.position.y,
+            angle: this.actor.position.angle,
             size: this.actor.size,
             ackSeq: this.ackSeq,
         };

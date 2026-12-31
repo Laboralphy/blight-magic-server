@@ -1,9 +1,9 @@
 import { defineStore } from 'pinia';
 import { ref } from 'vue';
-import type { ClientEventPayload } from '@blight/protocol';
 import type {
-    ExplorationContract,
+    Axis,
     ExplorationLevel,
+    ExplorationMove,
     ExplorationState,
 } from '@blight/zones/exploration/protocol';
 import { socket } from '../../services/socket';
@@ -14,6 +14,8 @@ import { socket } from '../../services/socket';
 export const useExplorationStore = defineStore('exploration', () => {
     const level = ref<ExplorationLevel | null>(null);
     const state = ref<ExplorationState | null>(null);
+    /** where the player looks : decided here, so that turning never waits for the server */
+    const angle = ref(0);
     let nextSeq = 0;
 
     function eventReceived(zoneId: string, event: string, payload: unknown): void {
@@ -25,13 +27,18 @@ export const useExplorationStore = defineStore('exploration', () => {
     }
 
     /**
-     * Walk one step
-     * @param angle in radians, 0 is east and PI / 2 is south
+     * Turn and walk, for one tick
+     * @param turn in radians, clockwise
      */
-    function move(angle: number): void {
-        const payload: ClientEventPayload<typeof ExplorationContract, 'move'> = {
+    function move(turn: number, forward: Axis, strafe: Axis): void {
+        const turned = angle.value + turn;
+        // back between -PI and PI
+        angle.value = Math.atan2(Math.sin(turned), Math.cos(turned));
+        const payload: ExplorationMove = {
             seq: nextSeq++,
-            angle,
+            angle: angle.value,
+            forward,
+            strafe,
         };
         socket.send({ type: 'zone.event', event: 'move', payload });
     }
@@ -39,8 +46,9 @@ export const useExplorationStore = defineStore('exploration', () => {
     function reset(): void {
         level.value = null;
         state.value = null;
+        angle.value = 0;
         nextSeq = 0;
     }
 
-    return { level, state, eventReceived, move, reset };
+    return { level, state, angle, eventReceived, move, reset };
 });

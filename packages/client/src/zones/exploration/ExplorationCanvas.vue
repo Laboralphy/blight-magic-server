@@ -1,28 +1,31 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import { EXPLORATION_MOVES_PER_SECOND } from '@blight/zones/exploration/protocol';
+import { EXPLORATION_MOVES_PER_SECOND, type Axis } from '@blight/zones/exploration/protocol';
 import { useSessionStore } from '../../stores/sessionStore';
 import { useExplorationStore } from './explorationStore';
 
-/** key → direction on the x and y axes */
-const KEYS: Record<string, readonly [number, number]> = {
-    arrowup: [0, -1],
-    arrowdown: [0, 1],
-    arrowleft: [-1, 0],
-    arrowright: [1, 0],
-    z: [0, -1],
-    w: [0, -1],
-    s: [0, 1],
-    q: [-1, 0],
-    a: [-1, 0],
-    d: [1, 0],
+type Action = 'turnLeft' | 'turnRight' | 'forward' | 'backward' | 'strafeLeft' | 'strafeRight';
+
+const KEYS: Record<string, Action> = {
+    arrowleft: 'turnLeft',
+    arrowright: 'turnRight',
+    arrowup: 'forward',
+    z: 'forward',
+    w: 'forward',
+    arrowdown: 'backward',
+    s: 'backward',
+    q: 'strafeLeft',
+    a: 'strafeLeft',
+    d: 'strafeRight',
 };
+/** radians per second */
+const TURN_SPEED = Math.PI;
 
 const exploration = useExplorationStore();
 const session = useSessionStore();
 const canvas = ref<HTMLCanvasElement | null>(null);
 const heldKeys = new Set<string>();
-let walkTimer: ReturnType<typeof setInterval> | undefined;
+let actTimer: ReturnType<typeof setInterval> | undefined;
 let resizeObserver: ResizeObserver | undefined;
 
 function onKeyDown(event: KeyboardEvent): void {
@@ -37,17 +40,19 @@ function onKeyUp(event: KeyboardEvent): void {
     heldKeys.delete(event.key.toLowerCase());
 }
 
-/** send one step in the direction of the held keys, if any */
-function walk(): void {
-    let dx = 0;
-    let dy = 0;
-    for (const key of heldKeys) {
-        const [x, y] = KEYS[key]!;
-        dx += x;
-        dy += y;
-    }
-    if (dx !== 0 || dy !== 0) {
-        exploration.move(Math.atan2(dy, dx));
+/** 1, -1, or 0 when none or both of two opposite actions are held */
+function axis(positive: Action, negative: Action): Axis {
+    const actions = new Set([...heldKeys].map((key) => KEYS[key]));
+    return (Number(actions.has(positive)) - Number(actions.has(negative))) as Axis;
+}
+
+/** send what the held keys do during one tick, if anything */
+function act(): void {
+    const turn = axis('turnRight', 'turnLeft');
+    const forward = axis('forward', 'backward');
+    const strafe = axis('strafeRight', 'strafeLeft');
+    if (turn !== 0 || forward !== 0 || strafe !== 0) {
+        exploration.move((turn * TURN_SPEED) / EXPLORATION_MOVES_PER_SECOND, forward, strafe);
     }
 }
 
@@ -92,7 +97,18 @@ function draw(): void {
         ctx.beginPath();
         ctx.arc(cx, cy, radius, 0, Math.PI * 2);
         ctx.fill();
-        if (player.id === session.userId) {
+        const isMe = player.id === session.userId;
+        const angle = isMe ? exploration.angle : player.angle;
+        // a line from the centre, where the player looks
+        ctx.strokeStyle = player.color;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(cx, cy);
+        ctx.lineTo(cx + Math.cos(angle) * radius * 2, cy + Math.sin(angle) * radius * 2);
+        ctx.stroke();
+        if (isMe) {
+            ctx.beginPath();
+            ctx.arc(cx, cy, radius, 0, Math.PI * 2);
             ctx.strokeStyle = '#ffff00';
             ctx.lineWidth = 2;
             ctx.stroke();
@@ -100,21 +116,21 @@ function draw(): void {
         ctx.fillStyle = '#e6edf3';
         ctx.font = '12px sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillText(player.name, cx, cy - radius - 4);
+        ctx.fillText(player.name, cx, cy - radius * 2 - 4);
     }
 }
 
 onMounted(() => {
     resizeObserver = new ResizeObserver(resize);
     resizeObserver.observe(canvas.value!);
-    walkTimer = setInterval(walk, 1000 / EXPLORATION_MOVES_PER_SECOND);
+    actTimer = setInterval(act, 1000 / EXPLORATION_MOVES_PER_SECOND);
     canvas.value!.focus();
 });
 onBeforeUnmount(() => {
     resizeObserver?.disconnect();
-    clearInterval(walkTimer);
+    clearInterval(actTimer);
 });
-watch(() => [exploration.level, exploration.state], draw);
+watch(() => [exploration.level, exploration.state, exploration.angle], draw);
 </script>
 
 <template>
@@ -122,7 +138,7 @@ watch(() => [exploration.level, exploration.state], draw);
         ref="canvas"
         class="exploration-canvas"
         tabindex="0"
-        title="Click here, then walk with the arrow keys (or ZQSD / WASD)"
+        title="Click here, then : left / right arrows to turn, up / down to walk, Q D (or A D) to strafe"
         @keydown="onKeyDown"
         @keyup="onKeyUp"
         @blur="heldKeys.clear()"

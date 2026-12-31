@@ -1,10 +1,10 @@
-import { z } from 'zod';
 import type { ZoneContract } from '@blight/protocol';
 import { ExplorationLevelSchema } from './ExplorationLevel';
+import { ExplorationMoveSchema } from './ExplorationMove';
 import { ExplorationStateSchema } from './ExplorationState';
 
 /**
- * How many moves a walking client sends per second. The zone ticks at the same rate, and applies
+ * How many moves an active client sends per second. The zone ticks at the same rate, and applies
  * one move per tick on average.
  */
 export const EXPLORATION_MOVES_PER_SECOND = 20;
@@ -15,8 +15,8 @@ export const EXPLORATION_MOVES_PER_SECOND = 20;
 export const ExplorationContract = {
     type: 'exploration',
     clientEvents: {
-        /** walk one step ; angle in radians, 0 is east and PI / 2 is south */
-        move: z.object({ seq: z.number().int().nonnegative(), angle: z.number() }),
+        /** turn and walk, for one tick */
+        move: ExplorationMoveSchema,
     },
     serverEvents: {
         /** sent once to each player, when it joins */

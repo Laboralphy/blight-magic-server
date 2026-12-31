@@ -37,9 +37,7 @@ export class ExplorationZone implements IZone {
     }
 
     init(): void {
-        this.api.on('move', (player, { seq, angle }) =>
-            this.players.get(player.id)?.queueMove(seq, angle)
-        );
+        this.api.on('move', (player, move) => this.players.get(player.id)?.queueMove(move));
     }
 
     onPlayerJoin({ id, name }: ZonePlayer): void {
